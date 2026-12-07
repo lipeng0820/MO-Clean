@@ -38,6 +38,11 @@ public struct OnboardingView: View {
     public var body: some View {
         onboardingContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottomTrailing) {
+                OnboardingFeedbackBubble(isChinese: l10n.isChinese)
+                    .padding(.trailing, 24)
+                    .padding(.bottom, 22)
+            }
             .onAppear {
                 reloadDraftAPIKey(for: state.llmConfig.provider)
             }
@@ -741,5 +746,324 @@ public struct OnboardingView: View {
             .padding(.vertical, 3)
             .background((ok ? MOTheme.emerald : MOTheme.amber).opacity(0.16), in: Capsule())
             .foregroundStyle(ok ? MOTheme.emerald : MOTheme.amber)
+    }
+}
+
+// MARK: - Floating Feedback Bubble (Hover-to-Expand X & Mail Satellite Bubbles)
+
+private struct OnboardingFeedbackBubble: View {
+    let isChinese: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var isExpanded: Bool = false
+    @State private var isHoveringContainer: Bool = false
+    @State private var hoveredChannel: FeedbackChannel? = nil
+    @State private var collapseTask: Task<Void, Never>? = nil
+    @State private var cursorPushed: Bool = false
+
+    private enum FeedbackChannel {
+        case x
+        case mail
+    }
+
+    private static let xURL = URL(string: "https://x.com/lipeng0820")!
+
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            if isExpanded {
+                satelliteBubbleRow(
+                    channel: .x,
+                    label: isChinese ? "在 X 上联系我" : "Follow on X",
+                    subtitle: "@lipeng0820",
+                    gradient: LinearGradient(
+                        colors: scheme == .dark
+                            ? [Color(red: 0.16, green: 0.18, blue: 0.22), Color(red: 0.09, green: 0.10, blue: 0.13)]
+                            : [Color(red: 0.13, green: 0.15, blue: 0.19), Color(red: 0.05, green: 0.07, blue: 0.09)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    glow: Color.black.opacity(scheme == .dark ? 0.45 : 0.22)
+                ) {
+                    XBrandLogoShape()
+                        .fill(Color.white, style: FillStyle(eoFill: true))
+                        .frame(width: 16, height: 16)
+                } action: {
+                    NSWorkspace.shared.open(Self.xURL)
+                }
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.72, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 12)),
+                    removal: .scale(scale: 0.80, anchor: .bottomTrailing).combined(with: .opacity)
+                ))
+
+                satelliteBubbleRow(
+                    channel: .mail,
+                    label: isChinese ? "发送反馈邮件" : "Email Feedback",
+                    subtitle: "【MO问题反馈】",
+                    gradient: LinearGradient(
+                        colors: [Color(red: 0.18, green: 0.42, blue: 1.0), Color(red: 0.22, green: 0.74, blue: 0.97)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    glow: Color(red: 0.18, green: 0.56, blue: 1.0).opacity(0.32)
+                ) {
+                    Image(systemName: "envelope.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                } action: {
+                    openFeedbackMail()
+                }
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.76, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 8)),
+                    removal: .scale(scale: 0.82, anchor: .bottomTrailing).combined(with: .opacity)
+                ))
+            }
+
+            // Primary Floating Feedback Orb (custom MO speech-bubble visor glyph)
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.08, green: 0.80, blue: 0.72),
+                                Color(red: 0.14, green: 0.56, blue: 0.96)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 46, height: 46)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.68), Color.white.opacity(0.16)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.15
+                            )
+                    )
+                    .shadow(
+                        color: Color(red: 0.10, green: 0.62, blue: 0.90).opacity(isExpanded ? 0.46 : 0.30),
+                        radius: isExpanded ? 14 : 9,
+                        y: isExpanded ? 5 : 4
+                    )
+
+                MOFeedbackLogoGlyph(isExpanded: isExpanded)
+                    .frame(width: 24, height: 24)
+            }
+            .scaleEffect(isExpanded ? 1.06 : 1.0)
+            .contentShape(Circle())
+            .help(isChinese ? "悬停联系作者与反馈问题" : "Hover to send feedback via X or Email")
+            .onTapGesture {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                    isExpanded.toggle()
+                }
+            }
+        }
+        .padding(.top, isExpanded ? 6 : 0)
+        .padding(.leading, isExpanded ? 6 : 0)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHoveringContainer = hovering
+            collapseTask?.cancel()
+            if hovering {
+                if !cursorPushed {
+                    NSCursor.pointingHand.push()
+                    cursorPushed = true
+                }
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
+                    isExpanded = true
+                }
+            } else {
+                if cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+                collapseTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 170_000_000)
+                    guard !Task.isCancelled, !isHoveringContainer else { return }
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        isExpanded = false
+                        hoveredChannel = nil
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            collapseTask?.cancel()
+            if cursorPushed {
+                NSCursor.pop()
+                cursorPushed = false
+            }
+        }
+    }
+
+    private func satelliteBubbleRow<Icon: View>(
+        channel: FeedbackChannel,
+        label: String,
+        subtitle: String,
+        gradient: LinearGradient,
+        glow: Color,
+        @ViewBuilder icon: () -> Icon,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredChannel == channel
+        return Button(action: action) {
+            HStack(spacing: 9) {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(label)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(scheme == .dark ? Color(red: 0.11, green: 0.14, blue: 0.20).opacity(0.94) : Color.white.opacity(0.92))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(
+                            isHovered ? MOTheme.sky.opacity(0.55) : Color.primary.opacity(scheme == .dark ? 0.14 : 0.09),
+                            lineWidth: 0.9
+                        )
+                )
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.09), radius: 8, y: 3)
+
+                ZStack {
+                    Circle()
+                        .fill(gradient)
+                        .frame(width: 40, height: 40)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(isHovered ? 0.72 : 0.35), lineWidth: 1)
+                        )
+                        .shadow(color: glow, radius: isHovered ? 10 : 6, y: 3)
+                    icon()
+                }
+                .scaleEffect(isHovered ? 1.09 : 1.0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(response: 0.24, dampingFraction: 0.78), value: isHovered)
+        .onHover { hovering in
+            hoveredChannel = hovering ? channel : (hoveredChannel == channel ? nil : hoveredChannel)
+        }
+    }
+
+    private func openFeedbackMail() {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = "lipeng0820@gmail.com"
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        let body = isChinese
+            ? "你好，我在使用 MO-Clean（摸可零）v\(appVersion) 时想反馈以下问题或建议：\n\n• macOS 版本：\(osVersion)\n• 具体描述：\n"
+            : "Hi! Feedback for MO-Clean v\(appVersion):\n\n• macOS: \(osVersion)\n• Details:\n"
+        components.queryItems = [
+            URLQueryItem(name: "subject", value: "【MO问题反馈】"),
+            URLQueryItem(name: "body", value: body)
+        ]
+        if let url = components.url {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// Custom-drawn MO feedback icon: sleek white speech bubble carrying MO's signature twin glowing eyes visor.
+private struct MOFeedbackLogoGlyph: View {
+    let isExpanded: Bool
+
+    var body: some View {
+        ZStack {
+            SpeechBubbleShape()
+                .fill(Color.white)
+                .shadow(color: Color.black.opacity(0.10), radius: 1.5, y: 1)
+
+            // Signature mini MO visor inside the speech bubble
+            Capsule(style: .continuous)
+                .fill(Color(red: 0.06, green: 0.13, blue: 0.24))
+                .frame(width: 14.5, height: 7.4)
+                .offset(y: -1.4)
+
+            HStack(spacing: 3.4) {
+                Capsule(style: .continuous)
+                    .fill(Color(red: 0.34, green: 0.96, blue: 0.92))
+                    .frame(width: 3.3, height: isExpanded ? 4.0 : 3.1)
+                Capsule(style: .continuous)
+                    .fill(Color(red: 0.34, green: 0.96, blue: 0.92))
+                    .frame(width: 3.3, height: isExpanded ? 4.0 : 3.1)
+            }
+            .offset(y: -1.4)
+            .animation(.spring(response: 0.26, dampingFraction: 0.72), value: isExpanded)
+        }
+    }
+}
+
+/// Smooth rounded chat-bubble silhouette with a crisp bottom-right tail.
+private struct SpeechBubbleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let bubbleRect = CGRect(x: rect.minX + w * 0.05, y: rect.minY + h * 0.08, width: w * 0.90, height: h * 0.72)
+        var p = Path(roundedRect: bubbleRect, cornerRadius: bubbleRect.height * 0.40, style: .continuous)
+
+        // Subtle curved pointer tail at bottom-right
+        p.move(to: CGPoint(x: rect.minX + w * 0.62, y: bubbleRect.maxY - 1.5))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + w * 0.87, y: rect.maxY - h * 0.06),
+            control: CGPoint(x: rect.minX + w * 0.74, y: rect.maxY - h * 0.05)
+        )
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + w * 0.80, y: bubbleRect.maxY - 3.5),
+            control: CGPoint(x: rect.minX + w * 0.84, y: bubbleRect.maxY + 1.2)
+        )
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Official geometric X (formerly Twitter) brand mark vector shape (24×24 normalized).
+private struct XBrandLogoShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+
+        var p = Path()
+        // Outer outline + inner counter using even-odd fill or two crisp polygons:
+        // Stroke-bar 1 (top-right to bottom-left thin solid slash)
+        p.move(to: pt(18.244, 2.25))
+        p.addLine(to: pt(21.552, 2.25))
+        p.addLine(to: pt(14.325, 10.51))
+        p.addLine(to: pt(22.827, 21.75))
+        p.addLine(to: pt(16.17, 21.75))
+        p.addLine(to: pt(10.956, 14.933))
+        p.addLine(to: pt(4.99, 21.75))
+        p.addLine(to: pt(1.68, 21.75))
+        p.addLine(to: pt(9.41, 12.915))
+        p.addLine(to: pt(1.254, 2.25))
+        p.addLine(to: pt(8.08, 2.25))
+        p.addLine(to: pt(12.793, 8.481))
+        p.closeSubpath()
+
+        // Inner hollow parallelogram cutout (drawn counter-clockwise for non-zero winding!)
+        p.move(to: pt(17.083, 19.77))
+        p.addLine(to: pt(5.326, 4.126))
+        p.addLine(to: pt(7.159, 4.126))
+        p.addLine(to: pt(18.916, 19.77))
+        p.closeSubpath()
+
+        return p
     }
 }

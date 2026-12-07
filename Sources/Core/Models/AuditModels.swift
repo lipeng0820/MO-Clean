@@ -505,7 +505,7 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
     public var officialWebsiteURL: URL? {
         switch self {
         case .gemini:     return URL(string: "https://aistudio.google.com/apikey")
-        case .uTokenMe:   return URL(string: "https://www.utoken.me")
+        case .uTokenMe:   return URL(string: "https://www.utoken.me/sign-up?aff=j7Rn")
         case .openai:     return URL(string: "https://platform.openai.com/api-keys")
         case .openrouter: return URL(string: "https://openrouter.ai/keys")
         case .ollama:     return URL(string: "https://ollama.com")
