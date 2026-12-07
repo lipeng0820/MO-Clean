@@ -1,0 +1,46 @@
+# Xcode & Swift build artifacts
+build/
+dist/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+# macOS & Editor clutter
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.Spotlight-V100
+.Trashes
+*.swp
+*~
+
+# Internal creative prompt drafts
+MO_Seedance2.5Pro_10s开场动画提示词.md
+
+# Local secrets & packaged DMG binaries (upload DMGs via GitHub Releases, not git tree)
+*.dmg
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+.api_keys.json
+.api_keys.vault
+.env
+.env.*
