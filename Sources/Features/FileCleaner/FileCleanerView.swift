@@ -38,8 +38,17 @@ private enum SpaceVisualMode: String, CaseIterable, Identifiable {
 
 private enum FileSortOrder: String, CaseIterable, Identifiable {
     case sizeDesc
+    case lastUsedAsc
+    case useCountAsc
     case nameAsc
     case dateDesc
+    var id: String { rawValue }
+}
+
+private enum AppUsageFilter: String, CaseIterable, Identifiable {
+    case all
+    case idle90Days
+    case neverOpened
     var id: String { rawValue }
 }
 
@@ -51,6 +60,7 @@ public struct FileCleanerView: View {
 
     @State private var visualMode: SpaceVisualMode = .sunburst
     @State private var sortOrder: FileSortOrder = .sizeDesc
+    @State private var appFilter: AppUsageFilter = .all
     @State private var searchQuery: String = ""
     @State private var hoveredNodeID: String? = nil
     @State private var showConfirmTrashAlert: Bool = false
@@ -96,7 +106,7 @@ public struct FileCleanerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if state.diskRootNode != nil || !state.trashedFileRecords.isEmpty {
+            if state.diskRootNode != nil || state.activeTrashedRecordsCount > 0 {
                 bottomActionDock
             }
         }
@@ -129,12 +139,29 @@ public struct FileCleanerView: View {
                 .environment(l10n)
         }
         .sheet(item: Binding(
+            get: { state.activeUninstallPlan },
+            set: { state.activeUninstallPlan = $0 }
+        )) { plan in
+            AppUninstallReviewSheet(plan: plan)
+                .environment(state)
+                .environment(l10n)
+        }
+        .sheet(item: Binding(
             get: { state.trashFailureBatch },
             set: { state.trashFailureBatch = $0 }
         )) { batch in
             TrashFailuresSheet(batch: batch)
                 .environment(state)
                 .environment(l10n)
+        }
+        .onChange(of: state.currentDiskPath) { _, _ in
+            appFilter = .all
+        }
+        .onAppear {
+            state.pruneEmptiedTrashRecords()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.pruneEmptiedTrashRecords()
         }
     }
 
@@ -450,7 +477,7 @@ public struct FileCleanerView: View {
                             Circle()
                                 .fill(h.category.color)
                                 .frame(width: 8, height: 8)
-                            Text(h.name)
+                            Text(h.displayTitle)
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -490,7 +517,7 @@ public struct FileCleanerView: View {
                                     RoundedRectangle(cornerRadius: 3)
                                         .fill(child.category.color)
                                         .frame(width: 10, height: 10)
-                                    Text(child.name)
+                                    Text(child.displayTitle)
                                         .font(.caption.weight(isHover ? .semibold : .regular))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
@@ -533,23 +560,60 @@ public struct FileCleanerView: View {
 
     // MARK: - Right Pane: High-Efficiency Selectable File & Folder List
 
+    private func containsApplicationBundles(_ parent: DiskNode) -> Bool {
+        parent.children.contains { $0.isApplicationBundle }
+    }
+
     private func filteredAndSortedChildren(of parent: DiskNode) -> [DiskNode] {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let base = trimmed.isEmpty
-            ? parent.children
-            : parent.children.filter { $0.name.lowercased().contains(trimmed) }
+        let hasApps = containsApplicationBundles(parent)
+
+        var base = parent.children
+        if !trimmed.isEmpty {
+            base = base.filter {
+                $0.name.lowercased().contains(trimmed)
+                || $0.displayTitle.lowercased().contains(trimmed)
+                || ($0.appUsage?.bundleID?.lowercased().contains(trimmed) ?? false)
+            }
+        }
+
+        if hasApps && appFilter != .all {
+            base = base.filter { node in
+                guard node.isApplicationBundle, let usage = node.appUsage else { return false }
+                switch appFilter {
+                case .all:         return true
+                case .idle90Days:  return usage.isIdle(thresholdDays: 90)
+                case .neverOpened: return usage.isNeverOpened
+                }
+            }
+        }
 
         switch sortOrder {
         case .sizeDesc:
             return base.sorted { $0.sizeBytes > $1.sizeBytes }
+        case .lastUsedAsc:
+            return base.sorted { lhs, rhs in
+                let lDate = lhs.appUsage?.lastUsedDate ?? .distantPast
+                let rDate = rhs.appUsage?.lastUsedDate ?? .distantPast
+                if lDate != rDate { return lDate < rDate }
+                return lhs.sizeBytes > rhs.sizeBytes
+            }
+        case .useCountAsc:
+            return base.sorted { lhs, rhs in
+                let lCount = lhs.appUsage?.useCount ?? 0
+                let rCount = rhs.appUsage?.useCount ?? 0
+                if lCount != rCount { return lCount < rCount }
+                return lhs.sizeBytes > rhs.sizeBytes
+            }
         case .nameAsc:
-            return base.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return base.sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
         case .dateDesc:
             return base.sorted { ($0.modifiedAt ?? .distantPast) > ($1.modifiedAt ?? .distantPast) }
         }
     }
 
     private func fileListPane(current: DiskNode) -> some View {
+        let hasApps = containsApplicationBundles(current)
         let visibleNodes = filteredAndSortedChildren(of: current)
         let maxChildSize = max(Int64(1), current.children.first?.sizeBytes ?? 1)
 
@@ -561,7 +625,7 @@ public struct FileCleanerView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        TextField(l10n.t("搜索当前层级文件或目录…", "Filter current folder…"), text: $searchQuery)
+                        TextField(l10n.t("筛选当前目录…", "Filter current folder…"), text: $searchQuery)
                             .textFieldStyle(.plain)
                             .font(.system(size: 12))
                         if !searchQuery.isEmpty {
@@ -582,13 +646,21 @@ public struct FileCleanerView: View {
 
                     Menu {
                         Button { sortOrder = .sizeDesc } label: {
-                            HStack { Text(l10n.t("按占用大小 ↓", "Largest First")); if sortOrder == .sizeDesc { Image(systemName: "checkmark") } }
+                            HStack { Text(l10n.t("占用空间 ↓", "Size ↓")); if sortOrder == .sizeDesc { Image(systemName: "checkmark") } }
+                        }
+                        if hasApps {
+                            Button { sortOrder = .lastUsedAsc } label: {
+                                HStack { Text(l10n.t("最久未用 ↑", "Least Recently Used ↑")); if sortOrder == .lastUsedAsc { Image(systemName: "checkmark") } }
+                            }
+                            Button { sortOrder = .useCountAsc } label: {
+                                HStack { Text(l10n.t("启动次数 ↑", "Fewest Launches ↑")); if sortOrder == .useCountAsc { Image(systemName: "checkmark") } }
+                            }
                         }
                         Button { sortOrder = .nameAsc } label: {
-                            HStack { Text(l10n.t("按名称 A → Z", "Name A → Z")); if sortOrder == .nameAsc { Image(systemName: "checkmark") } }
+                            HStack { Text(l10n.t("名称 A → Z", "Name A → Z")); if sortOrder == .nameAsc { Image(systemName: "checkmark") } }
                         }
                         Button { sortOrder = .dateDesc } label: {
-                            HStack { Text(l10n.t("按最近修改 ↓", "Newest Modified")); if sortOrder == .dateDesc { Image(systemName: "checkmark") } }
+                            HStack { Text(l10n.t("修改日期 ↓", "Modified ↓")); if sortOrder == .dateDesc { Image(systemName: "checkmark") } }
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -606,16 +678,12 @@ public struct FileCleanerView: View {
                     .fixedSize()
                 }
 
-                // Batch Selection Strip: Select All · Invert · Clear
-                HStack(spacing: 8) {
-                    Text(l10n.t("批量操作：", "Select:"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
+                // Batch Selection & Application Usage Filter Strip
+                HStack(spacing: 6) {
                     Button {
                         state.selectAllInCurrentFolder(visibleNodes)
                     } label: {
-                        Label(l10n.t("全选本层", "Select All"), systemImage: "checkmark.circle")
+                        Label(l10n.t("全选", "All"), systemImage: "checkmark.circle")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
@@ -633,18 +701,41 @@ public struct FileCleanerView: View {
                     Button {
                         state.clearFileSelection()
                     } label: {
-                        Label(l10n.t("取消全选", "Clear"), systemImage: "xmark.circle")
+                        Label(l10n.t("清空", "Clear"), systemImage: "xmark.circle")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(state.selectedFilePaths.isEmpty)
 
+                    if hasApps {
+                        Divider().frame(height: 14)
+
+                        ForEach(AppUsageFilter.allCases) { filter in
+                            let active = appFilter == filter
+                            Button {
+                                appFilter = filter
+                            } label: {
+                                Text(appFilterLabel(filter))
+                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        active ? MOTheme.sky.opacity(0.16) : Color.primary.opacity(0.045),
+                                        in: Capsule()
+                                    )
+                                    .foregroundStyle(active ? MOTheme.sky : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
                     Spacer()
 
-                    Text(l10n.t("显示 \(visibleNodes.count) 项", "\(visibleNodes.count) items"))
+                    Text(l10n.t("\(visibleNodes.count) 项", "\(visibleNodes.count)"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
 
                 Divider()
@@ -678,10 +769,57 @@ public struct FileCleanerView: View {
 
     private var sortLabel: String {
         switch sortOrder {
-        case .sizeDesc: return l10n.t("按大小", "Size")
-        case .nameAsc:  return l10n.t("按名称", "Name")
-        case .dateDesc: return l10n.t("按时间", "Date")
+        case .sizeDesc:    return l10n.t("占用空间", "Size")
+        case .lastUsedAsc: return l10n.t("最后使用", "Last Used")
+        case .useCountAsc: return l10n.t("启动次数", "Launches")
+        case .nameAsc:     return l10n.t("名称", "Name")
+        case .dateDesc:    return l10n.t("修改日期", "Modified")
         }
+    }
+
+    private func appFilterLabel(_ filter: AppUsageFilter) -> String {
+        switch filter {
+        case .all:         return l10n.t("全部", "All")
+        case .idle90Days:  return l10n.t("90天未用", "90d+ Idle")
+        case .neverOpened: return l10n.t("从未打开", "Never")
+        }
+    }
+
+    private func formattedAppUsageBadge(_ usage: AppUsageMetadata) -> (text: String, isIdleHighlight: Bool) {
+        if usage.isNeverOpened {
+            return (l10n.t("从未打开", "Never Opened"), true)
+        }
+        let recency: String
+        let idleHighlight: Bool
+        if let days = usage.daysSinceLastUse {
+            if days == 0 {
+                recency = l10n.t("今日", "Today")
+                idleHighlight = false
+            } else if days < 30 {
+                recency = l10n.t("\(days)天前", "\(days)d ago")
+                idleHighlight = false
+            } else if days < 90 {
+                let months = max(1, days / 30)
+                recency = l10n.t("\(months)个月前", "\(months)mo ago")
+                idleHighlight = false
+            } else if days < 365 {
+                let months = max(3, days / 30)
+                recency = l10n.t("\(months)个月未用", "\(months)mo idle")
+                idleHighlight = true
+            } else {
+                let years = days / 365
+                recency = l10n.t("\(years)年以上未用", "\(years)y+ idle")
+                idleHighlight = true
+            }
+        } else {
+            recency = l10n.t("未记录", "Unknown")
+            idleHighlight = true
+        }
+
+        if let count = usage.useCount, count > 0 {
+            return (l10n.t("\(recency) · \(count)次", "\(recency) · \(count)×"), idleHighlight)
+        }
+        return (recency, idleHighlight)
     }
 
     private func fileRow(node: DiskNode, parentBytes: Int64, maxSiblingBytes: Int64) -> some View {
@@ -719,12 +857,24 @@ public struct FileCleanerView: View {
             // File Name + Proportional Size Bar + Sub-meta
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(node.name)
+                    Text(node.displayTitle)
                         .font(.system(size: 13, weight: isSelected || isHovered ? .semibold : .regular))
                         .lineLimit(1)
                         .truncationMode(.middle)
 
-                    if node.isPackage {
+                    if node.isApplicationBundle, let usage = node.appUsage {
+                        let badge = formattedAppUsageBadge(usage)
+                        Text(badge.text)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                badge.isIdleHighlight ? MOTheme.amber.opacity(0.14) : Color.primary.opacity(0.055),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(badge.isIdleHighlight ? MOTheme.amber : .secondary)
+                            .lineLimit(1)
+                    } else if node.isPackage {
                         Text(l10n.t("软件包", "Bundle"))
                             .font(.system(size: 9, weight: .semibold))
                             .padding(.horizontal, 5)
@@ -764,8 +914,28 @@ public struct FileCleanerView: View {
             }
             .frame(width: 74, alignment: .trailing)
 
-            // Quick Actions: Finder Reveal + Folder Drill-in
+            // Quick Actions: Associated Files (Apps) + Finder Reveal + Folder Drill-in
             HStack(spacing: 4) {
+                if node.isApplicationBundle {
+                    Button {
+                        Task {
+                            await state.prepareAppUninstallPlan(for: node)
+                        }
+                    } label: {
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(isHovered ? MOTheme.sky : .secondary)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                isHovered ? MOTheme.sky.opacity(0.14) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.isPreparingUninstallPlan || state.isMovingToTrash)
+                    .help(l10n.t("查看关联数据与缓存", "Inspect Associated Data"))
+                }
+
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([node.url])
                 } label: {
@@ -776,7 +946,7 @@ public struct FileCleanerView: View {
                         .background(Color.primary.opacity(isHovered ? 0.08 : 0.0), in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help(l10n.t("在 Finder 中显示", "Reveal in Finder"))
+                .help(l10n.t("在访达中显示", "Reveal in Finder"))
 
                 if node.isDrillable {
                     Button {
@@ -879,25 +1049,37 @@ public struct FileCleanerView: View {
             }
 
             Button {
-                showConfirmTrashAlert = true
+                if state.selectedHasApplicationBundles {
+                    Task {
+                        await state.prepareAppUninstallPlan()
+                    }
+                } else {
+                    showConfirmTrashAlert = true
+                }
             } label: {
                 HStack(spacing: 6) {
-                    if state.isMovingToTrash {
+                    if state.isPreparingUninstallPlan {
                         ProgressView()
                             .controlSize(.small)
-                        Text(l10n.t("正在移入回收站…", "Moving to Trash…"))
+                        Text(l10n.t("索引关联数据…", "Indexing Data…"))
+                    } else if state.isMovingToTrash {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(l10n.t("正在移入废纸篓…", "Moving to Trash…"))
                     } else {
-                        Image(systemName: "trash.fill")
+                        Image(systemName: state.selectedHasApplicationBundles ? "square.stack.3d.up.fill" : "trash.fill")
                         Text(selectedNodes.isEmpty
-                             ? l10n.t("移入系统回收站", "Move to Trash")
-                             : l10n.t("移入回收站 (\(formatBytes(totalSelected)))", "Move to Trash (\(formatBytes(totalSelected)))"))
+                             ? l10n.t("移入废纸篓", "Move to Trash")
+                             : (state.selectedHasApplicationBundles
+                                ? l10n.t("关联清理 (\(formatBytes(totalSelected))+)", "Clean App & Data (\(formatBytes(totalSelected))+)")
+                                : l10n.t("移入废纸篓 (\(formatBytes(totalSelected)))", "Move to Trash (\(formatBytes(totalSelected)))")))
                     }
                 }
                 .padding(.horizontal, 6)
             }
             .buttonStyle(.borderedProminent)
             .tint(MOTheme.coral)
-            .disabled(selectedNodes.isEmpty || state.isMovingToTrash)
+            .disabled(selectedNodes.isEmpty || state.isMovingToTrash || state.isPreparingUninstallPlan)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -1087,7 +1269,7 @@ private struct SpaceSunburstChart: View {
         let restBytes = max(Int64(0), total - topBytes)
 
         var rawItems: [(id: String, node: DiskNode?, title: String, bytes: Int64, color: Color)] = top.enumerated().map { idx, n in
-            (n.id, n, n.name, n.sizeBytes, slicePalette(index: idx, fallback: n.category.color))
+            (n.id, n, n.displayTitle, n.sizeBytes, slicePalette(index: idx, fallback: n.category.color))
         }
         if restBytes > 0 && parent.children.count > top.count {
             rawItems.append((
@@ -1291,7 +1473,7 @@ private struct SpaceTreemapView: View {
                             .overlay(alignment: .topLeading) {
                                 if inset.width > 54 && inset.height > 34 {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(tile.node.name)
+                                        Text(tile.node.displayTitle)
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(.white)
                                             .lineLimit(1)
@@ -1389,17 +1571,27 @@ private struct SelectedFilesReviewSheet: View {
                 .buttonStyle(.bordered)
                 Spacer()
                 Button {
+                    let hasApps = state.selectedHasApplicationBundles
                     dismiss()
                     Task {
                         try? await Task.sleep(nanoseconds: 220_000_000)
-                        await state.moveSelectedFilesToTrash()
+                        if hasApps {
+                            await state.prepareAppUninstallPlan()
+                        } else {
+                            await state.moveSelectedFilesToTrash()
+                        }
                     }
                 } label: {
-                    Label(l10n.t("确认移入系统回收站", "Move All to Trash"), systemImage: "trash.fill")
+                    Label(
+                        state.selectedHasApplicationBundles
+                            ? l10n.t("扫描关联文件并清理", "Review Associated Files")
+                            : l10n.t("移入废纸篓", "Move to Trash"),
+                        systemImage: state.selectedHasApplicationBundles ? "square.stack.3d.up.fill" : "trash.fill"
+                    )
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MOTheme.coral)
-                .disabled(nodes.isEmpty || state.isMovingToTrash)
+                .disabled(nodes.isEmpty || state.isMovingToTrash || state.isPreparingUninstallPlan)
             }
         }
         .padding(20)
@@ -1415,16 +1607,16 @@ private struct TrashedRestoreSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let activeCount = state.activeTrashedRecordsCount
+        let records = state.activeTrashedRecords
 
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(l10n.t("系统回收站暂存与一键原路径还原", "System Trash & One-Click Restore"), systemImage: "arrow.uturn.backward.circle.fill")
+                    Label(l10n.t("废纸篓与原路径还原", "Trash & Restore"), systemImage: "arrow.uturn.backward.circle.fill")
                         .font(.headline)
                     Text(l10n.t(
-                        "通过 MO 删除的文件均安全停留在 macOS 系统废纸篓中；在手动清倒废纸篓前，可随时一键放回原位置。",
-                        "Files deleted via MO stay safely in macOS Trash until you empty it manually, and can be restored right back to their original paths."
+                        "仅展示当前仍在系统废纸篓中的可还原项目，清倒废纸篓后记录自动移除",
+                        "Showing restorable items currently in Trash. Records clear automatically once Trash is emptied."
                     ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1438,40 +1630,31 @@ private struct TrashedRestoreSheet: View {
                 Button {
                     state.restoreAllTrashedFiles()
                 } label: {
-                    Label(l10n.t("全部还原至原路径 (\(activeCount))", "Restore All (\(activeCount))"), systemImage: "arrow.uturn.backward")
+                    Label(l10n.t("全部还原 (\(records.count))", "Restore All (\(records.count))"), systemImage: "arrow.uturn.backward")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MOTheme.emerald)
-                .disabled(activeCount == 0)
+                .disabled(records.isEmpty)
 
                 Button {
                     state.openSystemTrashInFinder()
                 } label: {
-                    Label(l10n.t("打开系统废纸篓手动清理", "Open macOS Trash in Finder"), systemImage: "trash")
+                    Label(l10n.t("打开废纸篓", "Open Trash"), systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
 
                 Spacer()
-
-                if state.trashedFileRecords.contains(where: { !$0.stillInTrash }) {
-                    Button(l10n.t("清除已清空记录", "Clear Emptied Records")) {
-                        state.pruneEmptiedTrashRecords()
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
             }
 
             Divider()
 
-            if state.trashedFileRecords.isEmpty {
+            if records.isEmpty {
                 VStack(spacing: 10) {
                     Spacer()
                     Image(systemName: "trash.slash")
                         .font(.system(size: 32))
                         .foregroundStyle(.secondary)
-                    Text(l10n.t("暂无通过 MO 移入回收站的文件记录", "No files moved to Trash via MO yet"))
+                    Text(l10n.t("废纸篓中暂无可还原项目", "No restorable items in Trash"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -1480,27 +1663,22 @@ private struct TrashedRestoreSheet: View {
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
-                        ForEach(state.trashedFileRecords) { rec in
-                            let inTrash = rec.stillInTrash
+                        ForEach(records) { rec in
                             HStack(spacing: 12) {
-                                Image(systemName: rec.isDirectory ? "folder.fill" : "doc.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(inTrash ? MOTheme.sky : .secondary)
+                                Image(nsImage: FileIconCache.shared.icon(for: rec.trashedPath, isDirectory: rec.isDirectory))
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 24, height: 24)
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 8) {
                                         Text(rec.fileName)
                                             .font(.subheadline.weight(.semibold))
                                             .lineLimit(1)
+                                            .truncationMode(.middle)
                                         Text(formatBytes(rec.sizeBytes))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(.secondary)
-                                        Text(inTrash ? l10n.t("位于系统回收站", "In Trash") : l10n.t("已被手动清空", "Emptied"))
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background((inTrash ? MOTheme.emerald : Color.secondary).opacity(0.14), in: Capsule())
-                                            .foregroundStyle(inTrash ? MOTheme.emerald : .secondary)
                                     }
                                     Text(l10n.t("原路径：\(rec.originalPath)", "Original: \(rec.originalPath)"))
                                         .font(.system(size: 11, design: .monospaced))
@@ -1511,15 +1689,13 @@ private struct TrashedRestoreSheet: View {
 
                                 Spacer()
 
-                                if inTrash {
-                                    Button {
-                                        state.restoreTrashedFile(rec)
-                                    } label: {
-                                        Label(l10n.t("还原", "Restore"), systemImage: "arrow.uturn.backward")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(MOTheme.emerald)
+                                Button {
+                                    state.restoreTrashedFile(rec)
+                                } label: {
+                                    Label(l10n.t("还原", "Restore"), systemImage: "arrow.uturn.backward")
                                 }
+                                .buttonStyle(.bordered)
+                                .tint(MOTheme.emerald)
                             }
                             .padding(10)
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
@@ -1531,6 +1707,12 @@ private struct TrashedRestoreSheet: View {
         }
         .padding(20)
         .frame(width: 680, height: 480)
+        .onAppear {
+            state.pruneEmptiedTrashRecords()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.pruneEmptiedTrashRecords()
+        }
     }
 }
 
@@ -1742,5 +1924,404 @@ private struct TrashFailuresSheet: View {
         }
         .padding(20)
         .frame(width: 640, height: 420)
+    }
+}
+
+// MARK: - Associated App Artifacts & Deep Uninstall Review Sheet
+
+private struct AppUninstallReviewSheet: View {
+    let plan: AppUninstallPlan
+
+    @Environment(MOAppState.self) private var state
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedPaths: Set<String>
+
+    init(plan: AppUninstallPlan) {
+        self.plan = plan
+        self._selectedPaths = State(initialValue: plan.defaultSelectedPaths)
+    }
+
+    private var selectedTotalBytes: Int64 {
+        var total: Int64 = 0
+        for art in plan.allArtifacts where selectedPaths.contains(art.id) {
+            total += art.sizeBytes
+        }
+        for node in plan.nonAppNodes where selectedPaths.contains(node.id) {
+            total += node.sizeBytes
+        }
+        return total
+    }
+
+    private var selectedCount: Int {
+        selectedPaths.count
+    }
+
+    private func toggle(_ path: String) {
+        if selectedPaths.contains(path) {
+            selectedPaths.remove(path)
+        } else {
+            selectedPaths.insert(path)
+        }
+    }
+
+    private func kindColor(_ kind: AppArtifactKind) -> Color {
+        switch kind {
+        case .appBundle:      return MOTheme.emerald
+        case .container, .groupContainer: return MOTheme.sky
+        case .appSupport:     return Color(red: 0.36, green: 0.52, blue: 0.96)
+        case .cache, .temp, .logs: return MOTheme.coral
+        case .preferences, .launchItem: return Color.secondary
+        case .userDocuments, .userMedia: return MOTheme.amber
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Minimalist Professional Header
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(MOTheme.sky.opacity(0.14))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(MOTheme.sky)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l10n.t("关联清理确认", "Associated Files Review"))
+                        .font(.headline)
+                    Text(l10n.t(
+                        "已索引应用本体及关联容器、缓存与配置，均移入系统废纸篓并支持还原",
+                        "App bundles, containers, caches, and preferences indexed. All items move to Trash and remain restorable."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button(l10n.t("取消", "Cancel")) {
+                    state.activeUninstallPlan = nil
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Divider()
+
+            if plan.allArtifacts.contains(where: { $0.isSizePermissionLimited }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield")
+                        .font(.caption)
+                        .foregroundStyle(MOTheme.amber)
+                    Text(l10n.t(
+                        "部分沙盒容器受隐私权限限制无法深入计算体积，授予「完全磁盘访问」后可显示完整占用。",
+                        "Some sandbox containers cannot be sized without Full Disk Access."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(l10n.t("前往授权", "Grant Access")) {
+                        state.openFullDiskAccessSettings()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(MOTheme.amber.opacity(0.09), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(MOTheme.amber.opacity(0.26), lineWidth: 0.8)
+                )
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(plan.appGroups) { group in
+                        appGroupCard(group)
+                    }
+
+                    if !plan.nonAppNodes.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(l10n.t("已选其他项目", "Other Selected Items"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            ForEach(plan.nonAppNodes) { node in
+                                let isOn = selectedPaths.contains(node.id)
+                                HStack(spacing: 10) {
+                                    Button { toggle(node.id) } label: {
+                                        Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 15))
+                                            .foregroundStyle(isOn ? MOTheme.emerald : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Image(nsImage: FileIconCache.shared.icon(for: node.id, isDirectory: node.isDirectory))
+                                        .resizable()
+                                        .frame(width: 18, height: 18)
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(node.name)
+                                            .font(.subheadline.weight(.medium))
+                                            .lineLimit(1)
+                                        Text(node.id)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+
+                                    Spacer()
+
+                                    Text(formatBytes(node.sizeBytes))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .monospacedDigit()
+                                }
+                                .padding(9)
+                                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollContentBackground(.hidden)
+
+            Divider()
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(l10n.t("已选 \(selectedCount) 项 · 预计释放", "\(selectedCount) selected · Reclaim"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Text(formatBytes(selectedTotalBytes))
+                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .foregroundStyle(MOTheme.emerald)
+                    }
+                    Text(l10n.t("用户文档与媒体目录默认保留，按需手动勾选", "User documents & media are kept by default unless checked"))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+
+                Spacer()
+
+                Button {
+                    let chosen = selectedPaths
+                    state.activeUninstallPlan = nil
+                    dismiss()
+                    Task {
+                        try? await Task.sleep(nanoseconds: 220_000_000)
+                        await state.executeUninstallPlan(plan: plan, selectedPaths: chosen)
+                    }
+                } label: {
+                    Label(
+                        l10n.t("移入废纸篓 (\(formatBytes(selectedTotalBytes)))", "Move to Trash (\(formatBytes(selectedTotalBytes)))"),
+                        systemImage: "trash.fill"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MOTheme.coral)
+                .disabled(selectedPaths.isEmpty || state.isMovingToTrash)
+            }
+        }
+        .padding(20)
+        .frame(width: 680, height: 520)
+    }
+
+    @ViewBuilder
+    private func appGroupCard(_ group: AppArtifactGroup) -> some View {
+        let groupSelectedBytes = group.allArtifacts
+            .filter { selectedPaths.contains($0.id) }
+            .reduce(Int64(0)) { $0 + $1.sizeBytes }
+
+        VStack(alignment: .leading, spacing: 10) {
+            // App Identity Row
+            HStack(spacing: 10) {
+                Image(nsImage: FileIconCache.shared.icon(for: group.id, isDirectory: true))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 28, height: 28)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(group.displayName)
+                            .font(.subheadline.weight(.semibold))
+                        if let bid = group.bundleID {
+                            Text(bid)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Text(l10n.t(
+                        "本体 \(formatBytes(group.appBundleArtifact.sizeBytes)) · 关联数据 \(formatBytes(group.totalBundleAndDataBytes - group.appBundleArtifact.sizeBytes))",
+                        "App \(formatBytes(group.appBundleArtifact.sizeBytes)) · Data \(formatBytes(group.totalBundleAndDataBytes - group.appBundleArtifact.sizeBytes))"
+                    ))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text(formatBytes(groupSelectedBytes))
+                    .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(MOTheme.emerald)
+            }
+
+            // 1. App Bundle
+            artifactRow(group.appBundleArtifact)
+
+            // 2. Associated Containers, Caches & Preferences
+            if !group.dataArtifacts.isEmpty {
+                let allDataSelected = group.dataArtifacts.allSatisfy { selectedPaths.contains($0.id) }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(l10n.t("关联数据与缓存（\(group.dataArtifacts.count)）", "Associated Data & Caches (\(group.dataArtifacts.count))"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            if allDataSelected {
+                                for art in group.dataArtifacts { selectedPaths.remove(art.id) }
+                            } else {
+                                for art in group.dataArtifacts { selectedPaths.insert(art.id) }
+                            }
+                        } label: {
+                            Text(allDataSelected ? l10n.t("取消全选", "Deselect") : l10n.t("全选", "Select All"))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(MOTheme.sky)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    ForEach(group.dataArtifacts) { art in
+                        artifactRow(art)
+                    }
+                }
+            } else {
+                Text(l10n.t("未检测到关联容器或缓存", "No associated containers or caches detected"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 4)
+            }
+
+            // 3. Opt-in User Documents & Media (Default Unchecked)
+            if !group.userContentArtifacts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(l10n.t("用户文档与媒体（\(group.userContentArtifacts.count)）", "User Documents & Media (\(group.userContentArtifacts.count))"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(l10n.t("默认保留", "Kept by Default"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(MOTheme.amber.opacity(0.14), in: Capsule())
+                            .foregroundStyle(MOTheme.amber)
+                    }
+
+                    ForEach(group.userContentArtifacts) { art in
+                        artifactRow(art)
+                    }
+                }
+            }
+
+            // Shared group protection notice (only when applicable)
+            if !group.skippedSharedContainers.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "shield.checkered")
+                        .font(.caption2)
+                        .foregroundStyle(MOTheme.emerald)
+                    Text(l10n.t(
+                        "已排除与其他已安装应用共享的组容器：\(group.skippedSharedContainers.joined(separator: "、"))",
+                        "Protected shared group container(s): \(group.skippedSharedContainers.joined(separator: ", "))"
+                    ))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+        )
+    }
+
+    private func artifactRow(_ art: AppAssociatedArtifact) -> some View {
+        let isOn = selectedPaths.contains(art.id)
+        let color = kindColor(art.kind)
+
+        return HStack(spacing: 9) {
+            Button {
+                toggle(art.id)
+            } label: {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(isOn ? MOTheme.emerald : .secondary)
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.plain)
+
+            Text(art.kind.shortLabel(l10n.isChinese))
+                .font(.system(size: 9.5, weight: .semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(color.opacity(0.14), in: Capsule())
+                .foregroundStyle(color)
+                .frame(minWidth: 42)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(art.name)
+                    .font(.system(size: 12, weight: isOn ? .medium : .regular))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(abbreviatedHomePath(art.id))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 6)
+
+            Text(art.isSizePermissionLimited ? "≥ \(formatBytes(art.sizeBytes))" : formatBytes(art.sizeBytes))
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(art.isSizePermissionLimited ? MOTheme.amber : (isOn ? .primary : .secondary))
+                .monospacedDigit()
+
+            Button {
+                state.revealPathInFinder(art.id)
+            } label: {
+                Image(systemName: "arrow.up.forward.square")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(l10n.t("在访达中显示", "Reveal in Finder"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            isOn ? MOTheme.emerald.opacity(0.055) : Color.primary.opacity(0.02),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+    }
+
+    private func abbreviatedHomePath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path.hasPrefix(home + "/") {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
     }
 }

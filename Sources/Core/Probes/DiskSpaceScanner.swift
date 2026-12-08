@@ -103,9 +103,49 @@ public struct DiskNode: Identifiable, Sendable, Hashable {
     public let category: FileCategory
     public let isSystemProtected: Bool
     public let children: [DiskNode]
+    public let appUsage: AppUsageMetadata?
+
+    public init(
+        id: String,
+        name: String,
+        url: URL,
+        sizeBytes: Int64,
+        itemCount: Int,
+        isDirectory: Bool,
+        isPackage: Bool,
+        modifiedAt: Date?,
+        category: FileCategory,
+        isSystemProtected: Bool,
+        children: [DiskNode],
+        appUsage: AppUsageMetadata? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.sizeBytes = sizeBytes
+        self.itemCount = itemCount
+        self.isDirectory = isDirectory
+        self.isPackage = isPackage
+        self.modifiedAt = modifiedAt
+        self.category = category
+        self.isSystemProtected = isSystemProtected
+        self.children = children
+        self.appUsage = appUsage
+    }
 
     public var isDrillable: Bool {
         isDirectory && !isPackage && !children.isEmpty
+    }
+
+    public var isApplicationBundle: Bool {
+        isPackage && url.pathExtension.lowercased() == "app"
+    }
+
+    public var displayTitle: String {
+        if isApplicationBundle, let localized = appUsage?.localizedName, !localized.isEmpty {
+            return localized
+        }
+        return name
     }
 
     public static func == (lhs: DiskNode, rhs: DiskNode) -> Bool {
@@ -443,6 +483,7 @@ public enum DiskSpaceScanner {
                             scannedCount += pkgItems
                             totalBytes += pkgBytes
                             emitProgressIfNeeded(path: path)
+                            let usage = (url.pathExtension.lowercased() == "app") ? AppMetadataReader.readUsage(at: url) : nil
                             return DiskNode(
                                 id: path,
                                 name: name,
@@ -454,7 +495,8 @@ public enum DiskSpaceScanner {
                                 modifiedAt: values.contentModificationDate,
                                 category: FileCategory.classify(url: url, isDirectory: true, isPackage: true),
                                 isSystemProtected: isPathSystemProtected(path),
-                                children: []
+                                children: [],
+                                appUsage: usage
                             )
                         }
 
@@ -611,7 +653,8 @@ public enum DiskSpaceScanner {
             modifiedAt: node.modifiedAt,
             category: node.category,
             isSystemProtected: node.isSystemProtected,
-            children: newChildren
+            children: newChildren,
+            appUsage: node.appUsage
         )
     }
 }

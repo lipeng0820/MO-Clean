@@ -52,7 +52,7 @@ public final class AppUpdater {
     public var availableRelease: GitHubReleaseInfo? = nil
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
     }
 
     public var hasAvailableUpdate: Bool {

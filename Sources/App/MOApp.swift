@@ -41,7 +41,7 @@ public struct MORootView: View {
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
     }
 
     public var body: some View {
@@ -85,6 +85,9 @@ public struct MORootView: View {
             AppUpdateSheet()
                 .environment(state)
                 .environment(l10n)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.pruneEmptiedTrashRecords()
         }
     }
 

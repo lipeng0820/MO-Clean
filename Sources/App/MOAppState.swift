@@ -109,6 +109,8 @@ public final class MOAppState {
     public var diskScanProgress: DiskScanProgress? = nil
     public var diskStatusMessage: String? = nil
     public var isMovingToTrash: Bool = false
+    public var isPreparingUninstallPlan: Bool = false
+    public var activeUninstallPlan: AppUninstallPlan? = nil
     public var trashFailureBatch: TrashFailureBatch? = nil
     public var trashedFileRecords: [TrashedFileRecord] = [] {
         didSet { persistTrashedFiles() }
@@ -1041,8 +1043,16 @@ public final class MOAppState {
         effectiveSelectedDiskNodes.reduce(0) { $0 + $1.sizeBytes }
     }
 
+    public var selectedHasApplicationBundles: Bool {
+        effectiveSelectedDiskNodes.contains { $0.isApplicationBundle }
+    }
+
+    public var activeTrashedRecords: [TrashedFileRecord] {
+        trashedFileRecords.filter { $0.stillInTrash }
+    }
+
     public var activeTrashedRecordsCount: Int {
-        trashedFileRecords.filter { $0.stillInTrash }.count
+        activeTrashedRecords.count
     }
 
     public func startDiskScan(url: URL? = nil) {
@@ -1223,6 +1233,100 @@ public final class MOAppState {
         let nodes = effectiveSelectedDiskNodes
         guard !nodes.isEmpty else { return }
 
+        await executeTrashBatch(nodes: nodes)
+    }
+
+    /// Scans deterministic associated artifacts (Containers, Group Containers, Caches, Application Support,
+    /// Preferences, LaunchAgents, and opt-in User Documents/Media) for selected `.app` bundles.
+    public func prepareAppUninstallPlan(for explicitAppNode: DiskNode? = nil) async {
+        guard !isPreparingUninstallPlan, !isMovingToTrash else { return }
+        let appNodes: [DiskNode]
+        let nonAppNodes: [DiskNode]
+
+        if let explicitAppNode {
+            guard explicitAppNode.isApplicationBundle else { return }
+            appNodes = [explicitAppNode]
+            nonAppNodes = []
+        } else {
+            let selected = effectiveSelectedDiskNodes
+            appNodes = selected.filter { $0.isApplicationBundle }
+            nonAppNodes = selected.filter { !$0.isApplicationBundle }
+            guard !appNodes.isEmpty else { return }
+        }
+
+        isPreparingUninstallPlan = true
+        let plan = await Task.detached(priority: .userInitiated) {
+            AppArtifactScanner.buildUninstallPlan(appNodes: appNodes, nonAppNodes: nonAppNodes)
+        }.value
+        isPreparingUninstallPlan = false
+        activeUninstallPlan = plan
+    }
+
+    /// Executes an approved `AppUninstallPlan` with atomic running-app protection:
+    /// if a selected `.app` is still running, both the app bundle and all of its associated artifacts
+    /// are held back together until the user confirms quitting the app (never leaving a running app orphaned).
+    public func executeUninstallPlan(plan: AppUninstallPlan, selectedPaths: Set<String>) async {
+        guard !isMovingToTrash, !selectedPaths.isEmpty else { return }
+
+        let runningApps = snapshotRunningAppBundles()
+        var nodesToMove: [DiskNode] = []
+        var blockedItems: [TrashFailureItem] = []
+
+        // Keep any co-selected regular files/folders
+        for node in plan.nonAppNodes where selectedPaths.contains(node.id) {
+            nodesToMove.append(node)
+        }
+
+        // Process each app group atomically
+        for group in plan.appGroups {
+            let appStdPath = group.appNode.url.standardizedFileURL.path
+            let groupSelectedArtifacts = group.allArtifacts.filter { selectedPaths.contains($0.id) }
+            guard !groupSelectedArtifacts.isEmpty else { continue }
+
+            if let running = runningApps[appStdPath] {
+                // Hold back the entire group atomically so we never delete caches/containers of a still-running app!
+                for art in groupSelectedArtifacts {
+                    blockedItems.append(TrashFailureItem(
+                        node: art.toDiskNode(),
+                        category: .appRunning,
+                        message: art.kind == .appBundle
+                            ? "「\(running.name)」当前正在运行，退出后将一并移入废纸篓。"
+                            : "所属应用「\(running.name)」正在运行，已暂缓移除关联数据，退出应用后一并处理。",
+                        runningAppPID: running.pid
+                    ))
+                }
+            } else {
+                nodesToMove.append(contentsOf: groupSelectedArtifacts.map { $0.toDiskNode() })
+            }
+        }
+
+        if nodesToMove.isEmpty {
+            if !blockedItems.isEmpty {
+                applyTrashResult(TrashBatchResult(trashedRecords: [], failures: blockedItems))
+            }
+            return
+        }
+
+        isMovingToTrash = true
+        let selfBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
+        let rawResult = await Task.detached(priority: .userInitiated) {
+            FileTrashManager.moveToSystemTrash(
+                nodes: nodesToMove,
+                runningApps: runningApps,
+                selfBundlePath: selfBundlePath,
+                allowFinderFallback: true
+            )
+        }.value
+        isMovingToTrash = false
+
+        let merged = TrashBatchResult(
+            trashedRecords: rawResult.trashedRecords,
+            failures: blockedItems + rawResult.failures
+        )
+        applyTrashResult(merged)
+    }
+
+    private func executeTrashBatch(nodes: [DiskNode]) async {
         isMovingToTrash = true
         let runningApps = snapshotRunningAppBundles()
         let selfBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
@@ -1254,11 +1358,16 @@ public final class MOAppState {
         guard !isMovingToTrash, !items.isEmpty else { return }
         isMovingToTrash = true
 
-        // Request clean termination of each running app bundle first
+        // Request clean termination of each running app bundle first (including via PID for held-back artifacts)
         let targetPaths = Set(items.map { $0.node.url.standardizedFileURL.path })
+        let targetPIDs = Set(items.compactMap(\.runningAppPID))
         let matchedApps = NSWorkspace.shared.runningApplications.filter { app in
-            guard let bundlePath = app.bundleURL?.standardizedFileURL.path else { return false }
-            return targetPaths.contains(bundlePath) && !app.isTerminated
+            if app.isTerminated { return false }
+            if targetPIDs.contains(app.processIdentifier) { return true }
+            if let bundlePath = app.bundleURL?.standardizedFileURL.path, targetPaths.contains(bundlePath) {
+                return true
+            }
+            return false
         }
         for app in matchedApps {
             _ = app.terminate()
@@ -1309,6 +1418,10 @@ public final class MOAppState {
                     self.startDiskScan()
                 }
             case .failure(let err):
+                let ns = err as NSError
+                if ns.code == 404 {
+                    self.trashedFileRecords.removeAll { $0.id == record.id }
+                }
                 self.diskStatusMessage = "⚠ \(err.localizedDescription)"
             }
         }
@@ -1347,7 +1460,10 @@ public final class MOAppState {
     }
 
     public func pruneEmptiedTrashRecords() {
-        trashedFileRecords.removeAll { !$0.stillInTrash }
+        let live = trashedFileRecords.filter { $0.stillInTrash }
+        if live.count != trashedFileRecords.count {
+            trashedFileRecords = live
+        }
     }
 
     public func openSystemTrashInFinder() {
@@ -1401,7 +1517,11 @@ public final class MOAppState {
         }
         if let data = UserDefaults.standard.data(forKey: "mo.trashedfiles"),
            let decoded = try? JSONDecoder().decode([TrashedFileRecord].self, from: data) {
-            trashedFileRecords = decoded
+            let live = decoded.filter { $0.stillInTrash }
+            trashedFileRecords = live
+            if live.count != decoded.count, let prunedData = try? JSONEncoder().encode(live) {
+                UserDefaults.standard.set(prunedData, forKey: "mo.trashedfiles")
+            }
         }
     }
 
