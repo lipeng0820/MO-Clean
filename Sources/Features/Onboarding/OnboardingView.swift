@@ -39,7 +39,6 @@ public struct OnboardingView: View {
     public var body: some View {
         onboardingContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .coordinateSpace(name: "OnboardingFeedbackCanvas")
             .background(
                 GeometryReader { geo in
                     Color.clear
@@ -871,13 +870,15 @@ private struct OnboardingFeedbackBubble: View {
     @State private var isHoveringContainer: Bool = false
     @State private var hoveredChannel: FeedbackChannel? = nil
     @State private var collapseTask: Task<Void, Never>? = nil
-    @State private var cursorPushed: Bool = false
 
     // Strictly Y-axis lift in points above the resting bottom margin (0 = bottom-right, positive = higher up).
-    // Applied via real layout `.padding(.bottom, ...)` so hit-testing & drag always track 1:1 on every subsequent drag!
+    // Hybrid Zero-Jitter Positioning:
+    // - During active drag, `.padding(.bottom, ...)` stays 100% STATIC (zero mid-drag relayout / jitter!)
+    //   while `.offset(y:)` translates strictly on the GPU using immutable global `NSEvent.mouseLocation.y`.
+    // - On mouseUp, `savedLift` commits and `liveDelta` resets to `0` atomically inside a non-animated
+    //   Transaction, shifting real layout & hit-test bounds with 0.0pt visual jump for unlimited drags.
     @State private var savedLift: CGFloat = max(0, CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.ylift")))
-    @State private var currentLift: CGFloat = max(0, CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.ylift")))
-    @State private var dragStartLift: CGFloat? = nil
+    @State private var liveDelta: CGFloat = 0
     @State private var isDragging: Bool = false
 
     private enum FeedbackChannel {
@@ -900,6 +901,22 @@ private struct OnboardingFeedbackBubble: View {
 
     private func clampedLift(_ raw: CGFloat) -> CGFloat {
         min(maxAllowedLift, max(0, raw))
+    }
+
+    private var clampedSavedLift: CGFloat {
+        clampedLift(savedLift)
+    }
+
+    private var liveGPUOffsetY: CGFloat {
+        guard isDragging else { return 0 }
+        let target = clampedLift(clampedSavedLift + liveDelta)
+        return -(target - clampedSavedLift)
+    }
+
+    private func performWithoutAnimation(_ body: () -> Void) {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx, body)
     }
 
     var body: some View {
@@ -953,7 +970,66 @@ private struct OnboardingFeedbackBubble: View {
             }
 
             // Primary Floating Feedback Orb: Pure edge-to-edge circular MO centerpiece (zero squircle corners!)
-            HStack(spacing: 6) {
+            ZStack(alignment: .bottomTrailing) {
+                // Seamless full-bleed circular MO visor centerpiece (matches MO.app icon identity cleanly)
+                ZStack {
+                    Circle()
+                        .fill(MOTheme.accentGradient)
+                        .frame(width: 48, height: 48)
+
+                    // Center dark-navy MO visor pill
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color(red: 0.055, green: 0.098, blue: 0.155))
+                        .frame(width: 31, height: 17.5)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8)
+                        )
+
+                    // Twin luminous MO cyan eyes
+                    HStack(spacing: 6.5) {
+                        Capsule(style: .continuous)
+                            .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
+                            .frame(width: 6.2, height: (isExpanded && !isDragging) ? 7.2 : 6.0)
+                            .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
+                        Capsule(style: .continuous)
+                            .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
+                            .frame(width: 6.2, height: (isExpanded && !isDragging) ? 7.2 : 6.0)
+                            .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
+                    }
+                    .animation(.spring(response: 0.24, dampingFraction: 0.74), value: isExpanded)
+                }
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.75), Color.white.opacity(0.20)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.25
+                        )
+                )
+                .shadow(
+                    color: MOTheme.sky.opacity(isDragging ? 0.50 : (isExpanded ? 0.42 : 0.30)),
+                    radius: isDragging ? 15 : (isExpanded ? 12 : 8),
+                    y: isDragging ? 6 : 4
+                )
+
+                // Subtle chat indicator badge at bottom-right
+                ZStack {
+                    Circle()
+                        .fill(scheme == .dark ? Color(red: 0.09, green: 0.13, blue: 0.20) : Color.white)
+                        .frame(width: 17, height: 17)
+                    Image(systemName: "ellipsis.bubble.fill")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(MOTheme.sky)
+                }
+                .shadow(color: Color.black.opacity(0.16), radius: 2, y: 1)
+                .offset(x: 2, y: 2)
+            }
+            .frame(width: 48, height: 48)
+            .overlay(alignment: .leading) {
                 if isExpanded || isDragging {
                     Image(systemName: "arrow.up.and.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -962,132 +1038,61 @@ private struct OnboardingFeedbackBubble: View {
                         .padding(.vertical, 4)
                         .background(
                             Capsule()
-                                .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.84))
+                                .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.88))
                         )
                         .overlay(
                             Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.7)
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                        .fixedSize()
+                        .offset(x: -30)
+                        .allowsHitTesting(false)
                 }
-
-                ZStack(alignment: .bottomTrailing) {
-                    // Seamless full-bleed circular MO visor centerpiece (matches MO.app icon identity cleanly)
-                    ZStack {
-                        Circle()
-                            .fill(MOTheme.accentGradient)
-                            .frame(width: 48, height: 48)
-
-                        // Center dark-navy MO visor pill
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color(red: 0.055, green: 0.098, blue: 0.155))
-                            .frame(width: 31, height: 17.5)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8)
-                            )
-
-                        // Twin luminous MO cyan eyes
-                        HStack(spacing: 6.5) {
-                            Capsule(style: .continuous)
-                                .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
-                                .frame(width: 6.2, height: isExpanded ? 7.2 : 6.0)
-                                .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
-                            Capsule(style: .continuous)
-                                .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
-                                .frame(width: 6.2, height: isExpanded ? 7.2 : 6.0)
-                                .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
-                        }
-                        .animation(.spring(response: 0.24, dampingFraction: 0.74), value: isExpanded)
-                    }
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.20)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.25
-                            )
-                    )
-                    .shadow(
-                        color: MOTheme.sky.opacity(isDragging ? 0.50 : (isExpanded ? 0.42 : 0.30)),
-                        radius: isDragging ? 15 : (isExpanded ? 12 : 8),
-                        y: isDragging ? 6 : 4
-                    )
-
-                    // Subtle chat indicator badge at bottom-right
-                    ZStack {
-                        Circle()
-                            .fill(scheme == .dark ? Color(red: 0.09, green: 0.13, blue: 0.20) : Color.white)
-                            .frame(width: 17, height: 17)
-                        Image(systemName: "ellipsis.bubble.fill")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(MOTheme.sky)
-                    }
-                    .shadow(color: Color.black.opacity(0.16), radius: 2, y: 1)
-                    .offset(x: 2, y: 2)
-                }
-                .scaleEffect(isDragging ? 1.07 : (isExpanded ? 1.04 : 1.0))
-                .animation(.easeOut(duration: 0.14), value: isDragging)
-                .contentShape(Circle())
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 3, coordinateSpace: .named("OnboardingFeedbackCanvas"))
-                        .onChanged { value in
-                            if dragStartLift == nil {
-                                dragStartLift = savedLift
+            }
+            .overlay {
+                FeedbackOrbDragOverlay(
+                    helpText: l10n.t("悬停展开反馈入口 · 上下拖动可调整位置", "Hover for feedback options · Drag vertically to reposition"),
+                    onDragChanged: { deltaY in
+                        performWithoutAnimation {
+                            if !isDragging {
                                 isDragging = true
                                 isExpanded = false
                                 hoveredChannel = nil
                                 collapseTask?.cancel()
                             }
-                            let start = dragStartLift ?? savedLift
-                            // Fixed parent coordinate space guarantees exact 1:1 cursor tracking along Y-axis only
-                            currentLift = clampedLift(start - value.translation.height)
+                            liveDelta = deltaY
                         }
-                        .onEnded { value in
-                            let start = dragStartLift ?? savedLift
-                            let finalLift = clampedLift(start - value.translation.height)
+                    },
+                    onDragEnded: { deltaY in
+                        let finalLift = clampedLift(clampedSavedLift + deltaY)
+                        performWithoutAnimation {
                             savedLift = finalLift
-                            currentLift = finalLift
-                            dragStartLift = nil
+                            liveDelta = 0
                             isDragging = false
-                            UserDefaults.standard.set(Double(finalLift), forKey: "mo.onboarding.feedback.ylift")
                         }
-                )
-                .onTapGesture {
-                    guard !isDragging else { return }
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                        isExpanded.toggle()
+                        UserDefaults.standard.set(Double(finalLift), forKey: "mo.onboarding.feedback.ylift")
+                    },
+                    onTap: {
+                        guard !isDragging else { return }
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                            isExpanded.toggle()
+                        }
                     }
-                }
-                .help(l10n.t("悬停展开反馈入口 · 上下拖动可调整位置", "Hover for feedback options · Drag vertically to reposition"))
+                )
             }
         }
-        .padding(.top, isExpanded ? 6 : 0)
-        .padding(.leading, isExpanded ? 6 : 0)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHoveringContainer = hovering
             collapseTask?.cancel()
+            guard !isDragging else { return }
             if hovering {
-                if !cursorPushed {
-                    NSCursor.pointingHand.push()
-                    cursorPushed = true
-                }
-                if !isDragging {
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
-                        isExpanded = true
-                    }
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
+                    isExpanded = true
                 }
             } else {
-                if cursorPushed {
-                    NSCursor.pop()
-                    cursorPushed = false
-                }
                 collapseTask = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 170_000_000)
-                    guard !Task.isCancelled, !isHoveringContainer else { return }
+                    guard !Task.isCancelled, !isHoveringContainer, !isDragging else { return }
                     withAnimation(.easeOut(duration: 0.18)) {
                         isExpanded = false
                         hoveredChannel = nil
@@ -1095,27 +1100,21 @@ private struct OnboardingFeedbackBubble: View {
                 }
             }
         }
-        // Real layout positioning: keeps SwiftUI hit-test bounds locked to visual position across unlimited drags,
-        // while keeping empty space below pass-through (outside `.contentShape(Rectangle())`)!
-        .padding(.bottom, Self.restingBottomMargin + clampedLift(currentLift))
+        // Static resting layout padding during drag + pure GPU offset for exact 1:1 zero-jitter motion.
+        // On drag end, both update atomically so layout & AppKit hit-testing track permanently with 0.0pt jump.
+        .padding(.bottom, Self.restingBottomMargin + clampedSavedLift)
+        .offset(x: 0, y: liveGPUOffsetY)
         .onAppear {
-            let clamped = clampedLift(savedLift)
-            savedLift = clamped
-            currentLift = clamped
+            savedLift = clampedLift(savedLift)
         }
         .onChange(of: availableHeight) { _, _ in
             let clamped = clampedLift(savedLift)
             if clamped != savedLift {
                 savedLift = clamped
-                currentLift = clamped
             }
         }
         .onDisappear {
             collapseTask?.cancel()
-            if cursorPushed {
-                NSCursor.pop()
-                cursorPushed = false
-            }
         }
     }
 
@@ -1229,5 +1228,100 @@ private struct XBrandLogoShape: Shape {
         p.closeSubpath()
 
         return p
+    }
+}
+
+/// Native AppKit drag/click overlay for the floating feedback orb.
+/// Reads immutable macOS WindowServer screen coordinates (`NSEvent.mouseLocation.y`) directly on
+/// `mouseDown`/`mouseDragged`/`mouseUp`, guaranteeing exact 1.0:1.0 cursor tracking with zero
+/// SwiftUI `.local` coordinate-space feedback oscillation or mid-drag relayout jitter.
+private struct FeedbackOrbDragOverlay: NSViewRepresentable {
+    let helpText: String
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: (CGFloat) -> Void
+    let onTap: () -> Void
+
+    func makeNSView(context: Context) -> FeedbackOrbDragNSView {
+        let view = FeedbackOrbDragNSView()
+        view.toolTip = helpText
+        view.onDragChanged = onDragChanged
+        view.onDragEnded = onDragEnded
+        view.onTap = onTap
+        return view
+    }
+
+    func updateNSView(_ nsView: FeedbackOrbDragNSView, context: Context) {
+        nsView.toolTip = helpText
+        nsView.onDragChanged = onDragChanged
+        nsView.onDragEnded = onDragEnded
+        nsView.onTap = onTap
+    }
+}
+
+private final class FeedbackOrbDragNSView: NSView {
+    var onDragChanged: ((CGFloat) -> Void)?
+    var onDragEnded: ((CGFloat) -> Void)?
+    var onTap: (() -> Void)?
+
+    private var dragStartScreenY: CGFloat?
+    private var didDrag: Bool = false
+
+    override var isOpaque: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview else { return super.hitTest(point) }
+        let local = convert(point, from: superview)
+        let cx = bounds.midX
+        let cy = bounds.midY
+        let dx = local.x - cx
+        let dy = local.y - cy
+        let r = min(bounds.width, bounds.height) * 0.5 + 3.0
+        return (dx * dx + dy * dy <= r * r) ? self : nil
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStartScreenY = NSEvent.mouseLocation.y
+        didDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let startY = dragStartScreenY else { return }
+        let deltaY = NSEvent.mouseLocation.y - startY
+        if !didDrag {
+            guard abs(deltaY) >= 2.5 else { return }
+            didDrag = true
+            NSCursor.resizeUpDown.set()
+        }
+        onDragChanged?(deltaY)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let startY = dragStartScreenY else { return }
+        let finalDeltaY = NSEvent.mouseLocation.y - startY
+        let wasDrag = didDrag
+        dragStartScreenY = nil
+        didDrag = false
+
+        if wasDrag {
+            onDragEnded?(finalDeltaY)
+            window?.invalidateCursorRects(for: self)
+            let local = convert(event.locationInWindow, from: nil)
+            if bounds.contains(local) {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        } else {
+            onTap?()
+        }
     }
 }

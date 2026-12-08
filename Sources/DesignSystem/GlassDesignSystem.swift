@@ -994,16 +994,47 @@ public struct ProviderOfficialWebsiteStrip: View {
             : l10n.t("前往 \(provider.rawValue) 官网", "Open \(provider.rawValue)")
     }
 
+    private var configuredStripBackground: LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [MOTheme.sky.opacity(0.085), Color.white.opacity(0.04)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [Color(red: 0.935, green: 0.978, blue: 1.0).opacity(0.92), Color.white.opacity(0.84)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var configuredIconColor: Color {
+        scheme == .dark
+            ? Color(red: 0.44, green: 0.82, blue: 1.0)
+            : Color(red: 0.09, green: 0.50, blue: 0.82)
+    }
+
+    private var configuredButtonTextColor: Color {
+        scheme == .dark
+            ? Color(red: 0.54, green: 0.87, blue: 1.0)
+            : Color(red: 0.07, green: 0.44, blue: 0.76)
+    }
+
     public var body: some View {
         if let siteURL = provider.officialWebsiteURL {
             HStack(alignment: .center, spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(needsAttention ? MOTheme.sky.opacity(0.18) : Color.primary.opacity(0.06))
+                        .fill(
+                            needsAttention
+                                ? MOTheme.sky.opacity(scheme == .dark ? 0.22 : 0.16)
+                                : MOTheme.sky.opacity(scheme == .dark ? 0.15 : 0.11)
+                        )
                         .frame(width: 34, height: 34)
                     Image(systemName: needsAttention ? "key.viewfinder" : "globe")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(needsAttention ? MOTheme.sky : .secondary)
+                        .foregroundStyle(needsAttention ? MOTheme.sky : configuredIconColor)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -1024,17 +1055,56 @@ public struct ProviderOfficialWebsiteStrip: View {
                     HStack(spacing: 6) {
                         Text(ctaTitle)
                             .font(.system(size: 12, weight: .semibold))
-                        Image(systemName: "arrow.up.right.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                        Image(systemName: needsAttention ? "arrow.up.right.circle.fill" : "arrow.up.right")
+                            .font(.system(size: needsAttention ? 13 : 11, weight: .bold))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .foregroundStyle(needsAttention ? Color.white : configuredButtonTextColor)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .background(
+                        ZStack {
+                            if needsAttention {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: isHovered
+                                                ? [Color(red: 0.17, green: 0.68, blue: 0.99), Color(red: 0.11, green: 0.55, blue: 0.93)]
+                                                : [Color(red: 0.13, green: 0.63, blue: 0.96), Color(red: 0.09, green: 0.50, blue: 0.89)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                            } else if scheme == .dark {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(MOTheme.sky.opacity(isHovered ? 0.24 : 0.15))
+                            } else {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.white.opacity(isHovered ? 0.98 : 0.92))
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(MOTheme.sky.opacity(isHovered ? 0.14 : 0.08))
+                            }
+                        }
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                needsAttention
+                                    ? Color.white.opacity(0.28)
+                                    : MOTheme.sky.opacity(isHovered ? (scheme == .dark ? 0.54 : 0.46) : (scheme == .dark ? 0.34 : 0.28)),
+                                lineWidth: 1
+                            )
+                    )
+                    .shadow(
+                        color: needsAttention
+                            ? MOTheme.sky.opacity(isHovered ? 0.36 : 0.22)
+                            : (scheme == .dark ? Color.black.opacity(0.18) : MOTheme.sky.opacity(isHovered ? 0.14 : 0.08)),
+                        radius: needsAttention ? (isHovered ? 8 : 5) : 4,
+                        y: needsAttention ? 2 : 1.5
+                    )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(needsAttention ? MOTheme.sky : Color.secondary.opacity(scheme == .dark ? 0.45 : 0.72))
-                .controlSize(.regular)
+                .buttonStyle(.plain)
                 .fixedSize()
-                .scaleEffect(isHovered ? 1.02 : 1.0)
+                .scaleEffect(isHovered ? 1.018 : 1.0)
                 .animation(.easeOut(duration: 0.14), value: isHovered)
                 .onHover { isHovered = $0 }
                 .help(siteURL.absoluteString)
@@ -1042,19 +1112,22 @@ public struct ProviderOfficialWebsiteStrip: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        needsAttention
-                            ? MOTheme.sky.opacity(scheme == .dark ? 0.13 : 0.085)
-                            : Color.primary.opacity(scheme == .dark ? 0.045 : 0.03)
-                    )
+                ZStack {
+                    if needsAttention {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(MOTheme.sky.opacity(scheme == .dark ? 0.13 : 0.085))
+                    } else {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(configuredStripBackground)
+                    }
+                }
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
                         needsAttention
                             ? MOTheme.sky.opacity(scheme == .dark ? 0.42 : 0.30)
-                            : Color.primary.opacity(0.08),
+                            : MOTheme.sky.opacity(scheme == .dark ? 0.22 : 0.20),
                         lineWidth: 1
                     )
             )
