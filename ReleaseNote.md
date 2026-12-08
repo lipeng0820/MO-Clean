@@ -90,7 +90,7 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 - **安装方式**：下载 `MO-Clean-1.0.0-arm64.dmg`，双击打开并将 `MO.app` 拖入 `Applications` 文件夹即可使用（双击安装包内网页版 `ReleaseNote.html` 可查看完整更新日志）。
 - **可选依赖**：如需读取 SSD 底层 SMART 写入量与健康度，可在 App 内「依赖与插件」一键安装 `smartmontools`。
 - **安装包校验（SHA-256）**：
-  - `MO-Clean-1.0.0-arm64.dmg`：`84c31c57557a24ef4a758a28de62cdbe9d5c933ebd69691c3b44a446c4af122c`
+  - `MO-Clean-1.0.0-arm64.dmg`：`89339013650b1410186099a9ed46c856ef8f8c081cab0e6a220a4e7d74adcdf4`
 
 ---
 

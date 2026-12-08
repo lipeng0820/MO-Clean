@@ -39,6 +39,7 @@ public struct OnboardingView: View {
     public var body: some View {
         onboardingContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .coordinateSpace(name: "OnboardingFeedbackCanvas")
             .background(
                 GeometryReader { geo in
                     Color.clear
@@ -49,7 +50,6 @@ public struct OnboardingView: View {
             .overlay(alignment: .bottomTrailing) {
                 OnboardingFeedbackBubble(availableHeight: viewportHeight)
                     .padding(.trailing, 24)
-                    .padding(.bottom, 22)
             }
             .onAppear {
                 reloadDraftAPIKey(for: state.llmConfig.provider)
@@ -548,6 +548,12 @@ public struct OnboardingView: View {
                         .strokeBorder(MOTheme.gold.opacity(0.28), lineWidth: 1)
                 )
 
+                // Prominent Provider Website Onboarding Strip (Guides new users directly to sign up & get API Key)
+                ProviderOfficialWebsiteStrip(
+                    provider: state.llmConfig.provider,
+                    hasAPIKey: !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+
                 // Structured Clean 2-Column Form Grid
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
                     GridRow {
@@ -566,22 +572,9 @@ public struct OnboardingView: View {
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                TextField("https://...", text: $bindState.llmConfig.baseURL)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12, design: .monospaced))
-                                if let siteURL = state.llmConfig.provider.officialWebsiteURL {
-                                    Button {
-                                        NSWorkspace.shared.open(siteURL)
-                                    } label: {
-                                        Label(l10n.t("前往官网", "Website"), systemImage: "arrow.up.right.square")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .fixedSize()
-                                    .help(siteURL.absoluteString)
-                                }
-                            }
+                            TextField("https://...", text: $bindState.llmConfig.baseURL)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
                         }
                     }
 
@@ -867,7 +860,7 @@ private struct DraggableMOAppIconTile: View {
     }
 }
 
-// MARK: - Floating Feedback Bubble (Official MO App Icon + Y-Axis-Only Clamped Drag + Hover X & Mail)
+// MARK: - Floating Feedback Bubble (Pure Circular MO Centerpiece + 1:1 Layout-Backed Y-Axis Drag + Hover X & Mail)
 
 private struct OnboardingFeedbackBubble: View {
     let availableHeight: CGFloat
@@ -880,9 +873,11 @@ private struct OnboardingFeedbackBubble: View {
     @State private var collapseTask: Task<Void, Never>? = nil
     @State private var cursorPushed: Bool = false
 
-    // Strictly Y-axis vertical offset (0 = bottom-right resting position, negative = higher up)
-    @State private var savedOffsetY: CGFloat = CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.yoffset"))
-    @State private var liveDragY: CGFloat = 0
+    // Strictly Y-axis lift in points above the resting bottom margin (0 = bottom-right, positive = higher up).
+    // Applied via real layout `.padding(.bottom, ...)` so hit-testing & drag always track 1:1 on every subsequent drag!
+    @State private var savedLift: CGFloat = max(0, CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.ylift")))
+    @State private var currentLift: CGFloat = max(0, CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.ylift")))
+    @State private var dragStartLift: CGFloat? = nil
     @State private var isDragging: Bool = false
 
     private enum FeedbackChannel {
@@ -891,28 +886,20 @@ private struct OnboardingFeedbackBubble: View {
     }
 
     private static let xURL = URL(string: "https://x.com/lipeng0820")!
+    private static let restingBottomMargin: CGFloat = 22
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
-    private var appIconImage: NSImage {
-        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    /// Maximum safe upward lift so neither the orb nor the 2 expanded satellite bubbles ever clip off the top edge.
+    private var maxAllowedLift: CGFloat {
+        // Reserve 22pt bottom + 48pt orb + ~118pt expanded satellite bubbles + 52pt top clearance = 240pt
+        max(0, availableHeight - 240)
     }
 
-    /// Safe vertical movement envelope: keeps the trigger AND both expanded satellite bubbles inside the visible window.
-    private var minAllowedOffsetY: CGFloat {
-        // Reserve 22pt bottom padding + 48pt orb + ~134pt expanded bubbles + 36pt top margin = 240pt
-        let maxUpwardTravel = max(0, availableHeight - 240)
-        return -maxUpwardTravel
-    }
-
-    private func clampedY(_ raw: CGFloat) -> CGFloat {
-        min(0, max(minAllowedOffsetY, raw))
-    }
-
-    private var currentOffsetY: CGFloat {
-        clampedY(savedOffsetY + liveDragY)
+    private func clampedLift(_ raw: CGFloat) -> CGFloat {
+        min(maxAllowedLift, max(0, raw))
     }
 
     var body: some View {
@@ -965,7 +952,7 @@ private struct OnboardingFeedbackBubble: View {
                 ))
             }
 
-            // Primary Floating Feedback Orb using MO.app's Official Icon (Y-Axis-Only Draggable)
+            // Primary Floating Feedback Orb: Pure edge-to-edge circular MO centerpiece (zero squircle corners!)
             HStack(spacing: 6) {
                 if isExpanded || isDragging {
                     Image(systemName: "arrow.up.and.down")
@@ -975,7 +962,7 @@ private struct OnboardingFeedbackBubble: View {
                         .padding(.vertical, 4)
                         .background(
                             Capsule()
-                                .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.82))
+                                .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.84))
                         )
                         .overlay(
                             Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.7)
@@ -984,46 +971,52 @@ private struct OnboardingFeedbackBubble: View {
                 }
 
                 ZStack(alignment: .bottomTrailing) {
-                    // Circular halo frame displaying MO.app's exact icon visual identity
+                    // Seamless full-bleed circular MO visor centerpiece (matches MO.app icon identity cleanly)
                     ZStack {
                         Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.08, green: 0.84, blue: 0.76),
-                                        Color(red: 0.12, green: 0.52, blue: 0.98)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                            .fill(MOTheme.accentGradient)
                             .frame(width: 48, height: 48)
 
-                        Image(nsImage: appIconImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                            .frame(width: 44, height: 44)
-                            .clipShape(Circle())
+                        // Center dark-navy MO visor pill
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color(red: 0.055, green: 0.098, blue: 0.155))
+                            .frame(width: 31, height: 17.5)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8)
+                            )
+
+                        // Twin luminous MO cyan eyes
+                        HStack(spacing: 6.5) {
+                            Capsule(style: .continuous)
+                                .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
+                                .frame(width: 6.2, height: isExpanded ? 7.2 : 6.0)
+                                .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
+                            Capsule(style: .continuous)
+                                .fill(Color(red: 0.38, green: 0.96, blue: 0.92))
+                                .frame(width: 6.2, height: isExpanded ? 7.2 : 6.0)
+                                .shadow(color: Color(red: 0.34, green: 0.96, blue: 0.92).opacity(0.65), radius: 2.5)
+                        }
+                        .animation(.spring(response: 0.24, dampingFraction: 0.74), value: isExpanded)
                     }
                     .overlay(
                         Circle()
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [Color.white.opacity(0.78), Color.white.opacity(0.22)],
+                                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.20)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 1.4
+                                lineWidth: 1.25
                             )
                     )
                     .shadow(
-                        color: Color(red: 0.10, green: 0.62, blue: 0.94).opacity(isDragging ? 0.52 : (isExpanded ? 0.44 : 0.30)),
-                        radius: isDragging ? 16 : (isExpanded ? 13 : 9),
-                        y: isDragging ? 7 : 4
+                        color: MOTheme.sky.opacity(isDragging ? 0.50 : (isExpanded ? 0.42 : 0.30)),
+                        radius: isDragging ? 15 : (isExpanded ? 12 : 8),
+                        y: isDragging ? 6 : 4
                     )
 
-                    // Subtle chat indicator badge at bottom-right corner
+                    // Subtle chat indicator badge at bottom-right
                     ZStack {
                         Circle()
                             .fill(scheme == .dark ? Color(red: 0.09, green: 0.13, blue: 0.20) : Color.white)
@@ -1035,24 +1028,31 @@ private struct OnboardingFeedbackBubble: View {
                     .shadow(color: Color.black.opacity(0.16), radius: 2, y: 1)
                     .offset(x: 2, y: 2)
                 }
-                .scaleEffect(isDragging ? 1.09 : (isExpanded ? 1.05 : 1.0))
+                .scaleEffect(isDragging ? 1.07 : (isExpanded ? 1.04 : 1.0))
+                .animation(.easeOut(duration: 0.14), value: isDragging)
                 .contentShape(Circle())
-                .gesture(
-                    DragGesture(minimumDistance: 3)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 3, coordinateSpace: .named("OnboardingFeedbackCanvas"))
                         .onChanged { value in
-                            if !isDragging {
+                            if dragStartLift == nil {
+                                dragStartLift = savedLift
                                 isDragging = true
                                 isExpanded = false
+                                hoveredChannel = nil
+                                collapseTask?.cancel()
                             }
-                            // Strictly Y-axis only; X translation is intentionally ignored
-                            liveDragY = value.translation.height
+                            let start = dragStartLift ?? savedLift
+                            // Fixed parent coordinate space guarantees exact 1:1 cursor tracking along Y-axis only
+                            currentLift = clampedLift(start - value.translation.height)
                         }
                         .onEnded { value in
-                            let finalY = clampedY(savedOffsetY + value.translation.height)
-                            savedOffsetY = finalY
-                            liveDragY = 0
+                            let start = dragStartLift ?? savedLift
+                            let finalLift = clampedLift(start - value.translation.height)
+                            savedLift = finalLift
+                            currentLift = finalLift
+                            dragStartLift = nil
                             isDragging = false
-                            UserDefaults.standard.set(Double(finalY), forKey: "mo.onboarding.feedback.yoffset")
+                            UserDefaults.standard.set(Double(finalLift), forKey: "mo.onboarding.feedback.ylift")
                         }
                 )
                 .onTapGesture {
@@ -1064,16 +1064,9 @@ private struct OnboardingFeedbackBubble: View {
                 .help(l10n.t("悬停展开反馈入口 · 上下拖动可调整位置", "Hover for feedback options · Drag vertically to reposition"))
             }
         }
-        .offset(x: 0, y: currentOffsetY)
         .padding(.top, isExpanded ? 6 : 0)
         .padding(.leading, isExpanded ? 6 : 0)
         .contentShape(Rectangle())
-        .onChange(of: availableHeight) { _, _ in
-            let reClamped = clampedY(savedOffsetY)
-            if reClamped != savedOffsetY {
-                savedOffsetY = reClamped
-            }
-        }
         .onHover { hovering in
             isHoveringContainer = hovering
             collapseTask?.cancel()
@@ -1100,6 +1093,21 @@ private struct OnboardingFeedbackBubble: View {
                         hoveredChannel = nil
                     }
                 }
+            }
+        }
+        // Real layout positioning: keeps SwiftUI hit-test bounds locked to visual position across unlimited drags,
+        // while keeping empty space below pass-through (outside `.contentShape(Rectangle())`)!
+        .padding(.bottom, Self.restingBottomMargin + clampedLift(currentLift))
+        .onAppear {
+            let clamped = clampedLift(savedLift)
+            savedLift = clamped
+            currentLift = clamped
+        }
+        .onChange(of: availableHeight) { _, _ in
+            let clamped = clampedLift(savedLift)
+            if clamped != savedLift {
+                savedLift = clamped
+                currentLift = clamped
             }
         }
         .onDisappear {

@@ -908,6 +908,160 @@ public struct BreathingConnectivityButton: View {
     }
 }
 
+/// Prominent, provider-aware onboarding strip that guides first-time users directly to the selected
+/// model provider's official console/signup page to register, top up, and create an API key.
+/// Highlights prominently while API Key is empty, then calms down cleanly once configured.
+public struct ProviderOfficialWebsiteStrip: View {
+    public let provider: LLMProviderType
+    public let hasAPIKey: Bool
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+    @State private var isHovered: Bool = false
+
+    public init(provider: LLMProviderType, hasAPIKey: Bool) {
+        self.provider = provider
+        self.hasAPIKey = hasAPIKey
+    }
+
+    private var needsAttention: Bool {
+        provider.requiresAPIKey && !hasAPIKey
+    }
+
+    private var headlineText: String {
+        switch provider {
+        case .uTokenMe:
+            return needsAttention
+                ? l10n.t("首次配置 uToken.me？前往官网注册账户并获取 API Key", "First time with uToken.me? Sign up & get your API Key")
+                : l10n.t("uToken.me 官方平台（账户管理、充值与密钥管理）", "uToken.me Official Console (Account, Billing & Keys)")
+        case .gemini:
+            return needsAttention
+                ? l10n.t("首次配置 Google Gemini？前往 Google AI Studio 免费申请 API Key", "First time with Google Gemini? Get an API Key in AI Studio")
+                : l10n.t("Google AI Studio 控制台（管理 Gemini API Key 与配额）", "Google AI Studio Console (Manage Gemini Keys & Quota)")
+        case .openai:
+            return needsAttention
+                ? l10n.t("首次配置 OpenAI？前往官方控制台创建并复制 API Key", "First time with OpenAI? Create your API Key in Platform")
+                : l10n.t("OpenAI Platform 控制台（账单与 API Key 管理）", "OpenAI Platform Console (Billing & API Keys)")
+        case .openrouter:
+            return needsAttention
+                ? l10n.t("首次配置 OpenRouter？前往官网注册并生成聚合 API Key", "First time with OpenRouter? Register & create an API Key")
+                : l10n.t("OpenRouter 官方控制台（余额与多模型密钥管理）", "OpenRouter Official Console (Credits & Keys)")
+        case .ollama:
+            return l10n.t("本地 Ollama 离线推理（无需 API Key，可在官网或「依赖与插件」安装）", "Local Ollama Offline Mode (No API Key required — install via Website or Dependencies)")
+        case .anthropic:
+            return l10n.t("Anthropic 官方控制台", "Anthropic Official Console")
+        }
+    }
+
+    private var subtitleText: String {
+        switch provider {
+        case .uTokenMe:
+            return l10n.t(
+                "点击右侧按钮打开 uToken.me 注册并生成 sk-... 密钥，复制粘贴到下方即可使用（Base URL 已自动配好）。",
+                "Open uToken.me to sign up and copy your sk-... key into the field below (Base URL is pre-filled)."
+            )
+        case .gemini:
+            return l10n.t(
+                "点击右侧按钮打开 Google AI Studio，点击「Create API Key」复制 AIza... 密钥填入下方。",
+                "Open Google AI Studio, click Create API Key, and paste your AIza... key below."
+            )
+        case .openai:
+            return l10n.t(
+                "点击右侧按钮打开 OpenAI API Keys 页面创建新密钥，粘贴至下方并点击「保存密钥」。",
+                "Open OpenAI API Keys to generate a new secret key and paste it below."
+            )
+        case .openrouter:
+            return l10n.t(
+                "点击右侧按钮进入 OpenRouter Keys 页面创建 sk-or-... 密钥，支持聚合调用多家旗舰模型。",
+                "Open OpenRouter Keys to create a unified sk-or-... key for multi-provider models."
+            )
+        case .ollama:
+            return l10n.t(
+                "默认连接本地 http://127.0.0.1:11434，数据 100% 留在本机不出网。",
+                "Connects locally to http://127.0.0.1:11434 — 100% offline on your Mac."
+            )
+        case .anthropic:
+            return l10n.t("暂不可用，请选择上方其他模型提供商。", "Currently unavailable — please choose another provider.")
+        }
+    }
+
+    private var ctaTitle: String {
+        if !provider.requiresAPIKey {
+            return l10n.t("前往 Ollama 官网", "Visit Ollama")
+        }
+        return needsAttention
+            ? l10n.t("前往 \(provider.rawValue) 获取密钥", "Get \(provider.rawValue) Key")
+            : l10n.t("前往 \(provider.rawValue) 官网", "Open \(provider.rawValue)")
+    }
+
+    public var body: some View {
+        if let siteURL = provider.officialWebsiteURL {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(needsAttention ? MOTheme.sky.opacity(0.18) : Color.primary.opacity(0.06))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: needsAttention ? "key.viewfinder" : "globe")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(needsAttention ? MOTheme.sky : .secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headlineText)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(subtitleText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    NSWorkspace.shared.open(siteURL)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(ctaTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "arrow.up.right.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(needsAttention ? MOTheme.sky : Color.secondary.opacity(scheme == .dark ? 0.45 : 0.72))
+                .controlSize(.regular)
+                .fixedSize()
+                .scaleEffect(isHovered ? 1.02 : 1.0)
+                .animation(.easeOut(duration: 0.14), value: isHovered)
+                .onHover { isHovered = $0 }
+                .help(siteURL.absoluteString)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(
+                        needsAttention
+                            ? MOTheme.sky.opacity(scheme == .dark ? 0.13 : 0.085)
+                            : Color.primary.opacity(scheme == .dark ? 0.045 : 0.03)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        needsAttention
+                            ? MOTheme.sky.opacity(scheme == .dark ? 0.42 : 0.30)
+                            : Color.primary.opacity(0.08),
+                        lineWidth: 1
+                    )
+            )
+        }
+    }
+}
+
 public func formatBytes(_ bytes: Int64) -> String {
     if bytes <= 0 { return "0 B" }
     let gb = Double(bytes) / 1e9

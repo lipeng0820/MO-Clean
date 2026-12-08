@@ -87,6 +87,12 @@ public struct AIForensicsView: View {
                                 .strokeBorder(MOTheme.gold.opacity(0.26), lineWidth: 1)
                         )
 
+                        // Prominent Provider Website Onboarding Strip (Guides first-time users directly to sign up & get API Key)
+                        ProviderOfficialWebsiteStrip(
+                            provider: state.llmConfig.provider,
+                            hasAPIKey: !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+
                         // Structured 2-Column Settings Grid
                         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                             GridRow {
@@ -105,22 +111,9 @@ public struct AIForensicsView: View {
 
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    HStack(spacing: 6) {
-                                        TextField("https://...", text: $bindState.llmConfig.baseURL)
-                                            .textFieldStyle(.roundedBorder)
-                                            .font(.system(size: 12, design: .monospaced))
-                                        if let siteURL = state.llmConfig.provider.officialWebsiteURL {
-                                            Button {
-                                                NSWorkspace.shared.open(siteURL)
-                                            } label: {
-                                                Label(l10n.t("前往官网", "Website"), systemImage: "arrow.up.right.square")
-                                                    .font(.caption)
-                                            }
-                                            .buttonStyle(.bordered)
-                                            .fixedSize()
-                                            .help(siteURL.absoluteString)
-                                        }
-                                    }
+                                    TextField("https://...", text: $bindState.llmConfig.baseURL)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 12, design: .monospaced))
                                 }
                             }
 
