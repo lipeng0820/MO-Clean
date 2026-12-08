@@ -18,6 +18,13 @@ public struct MOApp: App {
         }
         .defaultSize(width: 1180, height: 740)
         .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button(l10n.t("检查更新…", "Check for Updates…")) {
+                    Task { await appState.updater.checkForUpdates(userInitiated: true) }
+                }
+            }
+        }
     }
 }
 
@@ -29,6 +36,7 @@ public struct MORootView: View {
     @State private var isSidebarVisible: Bool = true
     @State private var hoveredSection: MOSection? = nil
     @State private var sidebarToggleHovered: Bool = false
+    @State private var versionHovered: Bool = false
 
     private let sidebarWidth: CGFloat = 244
 
@@ -38,6 +46,7 @@ public struct MORootView: View {
 
     public var body: some View {
         @Bindable var bindState = state
+        @Bindable var bindUpdater = state.updater
 
         ZStack {
             if state.hasCompletedIntroVideo {
@@ -71,6 +80,11 @@ public struct MORootView: View {
                 .environment(state)
                 .environment(l10n)
                 .interactiveDismissDisabled(state.isExecutingAction)
+        }
+        .sheet(isPresented: $bindUpdater.showUpdateSheet) {
+            AppUpdateSheet()
+                .environment(state)
+                .environment(l10n)
         }
     }
 
@@ -182,16 +196,35 @@ public struct MORootView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
 
-            // Subtle Bottom-Left App Version Stamp + Powered by EZmodel Credit
+            // Subtle Bottom-Left App Version Stamp (Click to Check for Updates) + Powered by EZmodel Credit
             HStack(alignment: .bottom, spacing: 6) {
-                Text("MO v\(appVersionString)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                Button {
+                    Task { await state.updater.checkForUpdates(userInitiated: true) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("MO v\(appVersionString)")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(versionHovered || state.updater.hasAvailableUpdate ? MOTheme.sky : Color.secondary.opacity(0.68))
+                        if state.updater.hasAvailableUpdate {
+                            Circle()
+                                .fill(MOTheme.emerald)
+                                .frame(width: 6, height: 6)
+                        }
+                    }
                     .fixedSize()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { versionHovered = $0 }
+                .help(
+                    state.updater.hasAvailableUpdate
+                        ? l10n.t("发现新版本 v\(state.updater.availableRelease?.version ?? "") · 点击立即热更新", "New version v\(state.updater.availableRelease?.version ?? "") available · Click to update")
+                        : l10n.t("点击检查在线更新 (GitHub Releases)", "Click to check for updates (GitHub Releases)")
+                )
 
                 Spacer(minLength: 6)
 
-                EZmodelPoweredByFooter(isChinese: l10n.isChinese)
+                EZmodelPoweredByFooter()
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
@@ -410,7 +443,8 @@ public struct MORootView: View {
                 if !snap.outdatedBrewFormulas.isEmpty {
                     return (l10n.s(.navDependencies), "shippingbox.fill", "↑\(snap.outdatedBrewFormulas.count)", MOTheme.sky)
                 }
-                return (l10n.s(.navDependencies), "shippingbox.fill", "\(snap.coreReadyCount)/\(snap.coreTotalCount)", MOTheme.emerald)
+                // All core dependencies installed & up to date — keep sidebar clean with no redundant badge
+                return (l10n.s(.navDependencies), "shippingbox.fill", nil, nil)
             }
             return (l10n.s(.navDependencies), "shippingbox.fill", nil, nil)
         case .overview:
@@ -436,11 +470,270 @@ public struct MORootView: View {
     }
 }
 
+/// Liquid Glass modal sheet for GitHub Releases checking, SHA-256 + Developer ID verification,
+/// and seamless one-click in-app hot-update with graceful DMG fallback.
+private struct AppUpdateSheet: View {
+    @Environment(MOAppState.self) private var state
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.dismiss) private var dismiss
+
+    private var updater: AppUpdater { state.updater }
+
+    private var isBusy: Bool {
+        switch updater.phase {
+        case .checking, .downloading, .verifying, .installing: return true
+        default: return false
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                MOEmblem(size: 40, interactive: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l10n.t("MO-Clean 在线更新", "MO-Clean Software Update"))
+                        .font(.headline)
+                    Text(l10n.t("当前版本：v\(updater.currentVersion) · 官方源：GitHub Releases", "Current: v\(updater.currentVersion) · Source: GitHub Releases"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(l10n.t("关闭", "Close")) {
+                    if !isBusy { dismiss() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(isBusy)
+            }
+
+            Divider()
+
+            switch updater.phase {
+            case .idle, .checking:
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text(l10n.t("正在连接 GitHub Releases 检查最新版本…", "Checking GitHub Releases for the latest version…"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 20)
+
+            case .upToDate(let checkedAt):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.title2)
+                            .foregroundStyle(MOTheme.emerald)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l10n.t("当前已是最新版本（v\(updater.currentVersion)）", "You’re Up to Date (v\(updater.currentVersion))"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(l10n.t("最近检查：\(checkedAt.formatted(date: .abbreviated, time: .shortened))", "Last checked: \(checkedAt.formatted(date: .abbreviated, time: .shortened))"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await updater.checkForUpdates(userInitiated: true) }
+                        } label: {
+                            Label(l10n.t("重新检查", "Check Again"), systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            updater.openReleasesInBrowser()
+                        } label: {
+                            Label(l10n.t("查看 GitHub 发布页", "View GitHub Releases"), systemImage: "arrow.up.right.square")
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(MOTheme.sky)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.vertical, 8)
+
+            case .available(let release):
+                releaseAvailableBody(release)
+
+            case .downloading(let release, let progress, let received, let total):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(l10n.t("正在下载 \(release.dmgAssetName)…", "Downloading \(release.dmgAssetName)…"))
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(Int(progress * 100))%")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(MOTheme.sky)
+                    }
+                    ProgressView(value: progress)
+                        .tint(MOTheme.sky)
+                    HStack {
+                        Text("\(formatBytes(received)) / \(formatBytes(total))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(l10n.t("取消下载", "Cancel Download"), role: .destructive) {
+                            updater.cancelActiveUpdate()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 10)
+
+            case .verifying(_, let detail):
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(detail)
+                            .font(.subheadline.weight(.semibold))
+                        Text(l10n.t("严格核验 SHA-256 与 Apple Developer ID (PQU5QBQ649) 签名后才会替换应用。", "Verifying SHA-256 and Apple Developer ID (PQU5QBQ649) signature before installing."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 16)
+
+            case .installing(let release):
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(l10n.t("验证通过！正在无缝替换至 v\(release.version) 并自动重启…", "Verified! Atomically updating to v\(release.version) and relaunching…"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(MOTheme.emerald)
+                        Text(l10n.t("请稍候 2 秒，新版 MO 将自动打开。", "MO will relaunch automatically in ~2 seconds."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 16)
+
+            case .fallbackOpenedDMG(let release, let dmgPath):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "externaldrive.badge.checkmark")
+                            .font(.title2)
+                            .foregroundStyle(MOTheme.emerald)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l10n.t("已验签并为您打开新版安装包（v\(release.version)）", "Verified & Opened Installer DMG (v\(release.version))"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(l10n.t("由于当前 MO 位于只读或受限路径，已将通过 Apple 签名的 DMG 保存至「下载」并自动打开，直接将 MO.app 拖入 Applications 即可完成升级。", "Because this copy runs from a read-only or restricted folder, the verified DMG was saved to Downloads and opened for drag-to-Applications install."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: dmgPath)])
+                    } label: {
+                        Label(l10n.t("在 Finder 中显示 DMG", "Reveal DMG in Finder"), systemImage: "folder")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.vertical, 8)
+
+            case .failed(let message, let url):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title3)
+                            .foregroundStyle(MOTheme.amber)
+                        Text(message)
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await updater.checkForUpdates(userInitiated: true) }
+                        } label: {
+                            Label(l10n.t("重试", "Retry"), systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            Label(l10n.t("打开 GitHub 手动下载", "Open GitHub Releases"), systemImage: "arrow.up.right.square")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(MOTheme.sky)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .padding(22)
+        .frame(width: 520)
+        .interactiveDismissDisabled(isBusy)
+    }
+
+    private func releaseAvailableBody(_ release: GitHubReleaseInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("v\(release.version)")
+                    .font(.caption.monospaced().weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(MOTheme.emerald, in: Capsule())
+                Text(release.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                if release.dmgSizeBytes > 0 {
+                    Text(formatBytes(release.dmgSizeBytes))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if !release.releaseNotes.isEmpty {
+                ScrollView {
+                    Text(release.releaseNotes)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(10)
+                }
+                .frame(maxHeight: 180)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+                )
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    updater.startHotUpdate(for: release)
+                } label: {
+                    Label(l10n.t("立即热更新并重启", "Download & Hot-Update Now"), systemImage: "arrow.down.circle.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MOTheme.emerald)
+
+                Button {
+                    NSWorkspace.shared.open(release.htmlURL)
+                } label: {
+                    Label(l10n.t("在 GitHub 查看", "View on GitHub"), systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+            }
+            .padding(.top, 2)
+        }
+    }
+}
+
 /// Official EZmodel 2.0 Horizontal Lockup credit ("Powered by [EZmodel]").
 /// Follows EZmodel VI Spec: exact #15295B Cobalt Navy (light) / crisp white (dark),
 /// #2E6BFF Electric Arc interactive hover focus, zero enclosing box/shadow, clickable -> https://ezmodel.cloud.
 private struct EZmodelPoweredByFooter: View {
-    let isChinese: Bool
+    @Environment(LocalizationManager.self) private var l10n
     @Environment(\.colorScheme) private var scheme
     @State private var isLogoHovered: Bool = false
 
@@ -497,7 +790,7 @@ private struct EZmodelPoweredByFooter: View {
                     NSCursor.pop()
                 }
             }
-            .help(isChinese ? "访问 EZmodel 官网 (https://ezmodel.cloud)" : "Visit EZmodel Official Website (https://ezmodel.cloud)")
+            .help(l10n.t("访问 EZmodel 官网 (https://ezmodel.cloud)", "Visit EZmodel Official Website (https://ezmodel.cloud)"))
         }
         .fixedSize()
     }

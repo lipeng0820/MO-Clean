@@ -22,6 +22,7 @@
 		E73C0F42692F4A9D33C1E526 /* FileCleanerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F84D10537A305BAE44D2F637 /* FileCleanerView.swift */; };
 		1122AABB3344CCDD5566EEFF /* DependencyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2233BBCC4455DDEE6677FF00 /* DependencyManager.swift */; };
 		3344CCDD5566EEFF77880011 /* DependenciesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4455DDEE6677FF0088991122 /* DependenciesView.swift */; };
+		5566EEFF7788001122334455 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6677FF008899112233445566 /* AppUpdater.swift */; };
 		7DFE275640B4EC7370BA1A20 /* RemediationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A16FA87C548E9A9024F538D /* RemediationEngine.swift */; };
 		32D64D257ECA353FA1564E2F /* PTYCommandRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5756BE1C5184492A388880B5 /* PTYCommandRunner.swift */; };
 		F829467F42E7AA9A7C7BE4A6 /* CalmRatingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8C99C8CDD25CF2A0279B94D /* CalmRatingEngine.swift */; };
@@ -55,6 +56,7 @@
 		F84D10537A305BAE44D2F637 /* FileCleanerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FileCleanerView.swift"; path = "Sources/Features/FileCleaner/FileCleanerView.swift"; sourceTree = "<group>"; };
 		2233BBCC4455DDEE6677FF00 /* DependencyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DependencyManager.swift"; path = "Sources/Core/Dependencies/DependencyManager.swift"; sourceTree = "<group>"; };
 		4455DDEE6677FF0088991122 /* DependenciesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DependenciesView.swift"; path = "Sources/Features/Dependencies/DependenciesView.swift"; sourceTree = "<group>"; };
+		6677FF008899112233445566 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppUpdater.swift"; path = "Sources/Core/Updates/AppUpdater.swift"; sourceTree = "<group>"; };
 		2A16FA87C548E9A9024F538D /* RemediationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RemediationEngine.swift"; path = "Sources/Core/Remediation/RemediationEngine.swift"; sourceTree = "<group>"; };
 		5756BE1C5184492A388880B5 /* PTYCommandRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PTYCommandRunner.swift"; path = "Sources/Core/SafeRunner/PTYCommandRunner.swift"; sourceTree = "<group>"; };
 		E8C99C8CDD25CF2A0279B94D /* CalmRatingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CalmRatingEngine.swift"; path = "Sources/Core/Scoring/CalmRatingEngine.swift"; sourceTree = "<group>"; };
@@ -113,6 +115,7 @@
 				F84D10537A305BAE44D2F637 /* FileCleanerView.swift */,
 				2233BBCC4455DDEE6677FF00 /* DependencyManager.swift */,
 				4455DDEE6677FF0088991122 /* DependenciesView.swift */,
+				6677FF008899112233445566 /* AppUpdater.swift */,
 				2A16FA87C548E9A9024F538D /* RemediationEngine.swift */,
 				5756BE1C5184492A388880B5 /* PTYCommandRunner.swift */,
 				E8C99C8CDD25CF2A0279B94D /* CalmRatingEngine.swift */,
@@ -230,6 +233,7 @@
 				E73C0F42692F4A9D33C1E526 /* FileCleanerView.swift in Sources */,
 				1122AABB3344CCDD5566EEFF /* DependencyManager.swift in Sources */,
 				3344CCDD5566EEFF77880011 /* DependenciesView.swift in Sources */,
+				5566EEFF7788001122334455 /* AppUpdater.swift in Sources */,
 				7DFE275640B4EC7370BA1A20 /* RemediationEngine.swift in Sources */,
 				32D64D257ECA353FA1564E2F /* PTYCommandRunner.swift in Sources */,
 				F829467F42E7AA9A7C7BE4A6 /* CalmRatingEngine.swift in Sources */,

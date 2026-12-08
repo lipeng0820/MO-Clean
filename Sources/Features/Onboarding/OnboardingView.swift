@@ -7,6 +7,7 @@ public struct OnboardingView: View {
     @State private var apiKeyInput: String = ""
     @State private var savedAPIKey: String = ""
     @State private var keySaveFeedback: String? = nil
+    @State private var viewportHeight: CGFloat = 700
 
     private var hasUnsavedAPIKey: Bool {
         state.llmConfig.provider.requiresAPIKey &&
@@ -38,13 +39,24 @@ public struct OnboardingView: View {
     public var body: some View {
         onboardingContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { viewportHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { _, newH in viewportHeight = newH }
+                }
+            )
             .overlay(alignment: .bottomTrailing) {
-                OnboardingFeedbackBubble(isChinese: l10n.isChinese)
+                OnboardingFeedbackBubble(availableHeight: viewportHeight)
                     .padding(.trailing, 24)
                     .padding(.bottom, 22)
             }
             .onAppear {
                 reloadDraftAPIKey(for: state.llmConfig.provider)
+                state.refreshSystemPermissions()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                state.refreshSystemPermissions()
             }
     }
 
@@ -121,7 +133,7 @@ public struct OnboardingView: View {
 
                 if state.onboardingAllInOneMode {
                     // Balanced All-in-One Mode (strictly uniform equal-height sections!)
-                    step1DependenciesSection
+                    step1PermissionsSection
                     step2QuickAISection
                     step3IntentAndStartSection
                 } else {
@@ -131,7 +143,7 @@ public struct OnboardingView: View {
                     Group {
                         switch state.onboardingStep {
                         case 0:
-                            step1DependenciesSection
+                            step1PermissionsSection
                         case 1:
                             step2QuickAISection
                         default:
@@ -227,7 +239,7 @@ public struct OnboardingView: View {
 
     private var wizardStepperHeader: some View {
         let steps: [(Int, String, String)] = [
-            (0, l10n.t("1 · 硬件探针与权限", "1 · Probes & Access"), "internaldrive"),
+            (0, l10n.t("1 · 系统隐私授权", "1 · System Permissions"), "lock.shield"),
             (1, l10n.t("2 · AI 辅助诊断模型", "2 · AI Model Setup"), "brain"),
             (2, l10n.t("3 · 备份偏好与开检", "3 · Intent & Start"), "sparkles")
         ]
@@ -263,183 +275,221 @@ public struct OnboardingView: View {
         }
     }
 
-    // MARK: - Step 1: Dependency Auto-Fill Banner + Symmetric Twin Cards (Hardware + FDA)
+    // MARK: - Step 1: Unified macOS System Privacy Permissions Hub (Drag-to-Grant + All TCC Scopes)
 
-    private var step1DependenciesSection: some View {
-        let snap = state.dependencySnapshot
-        let missingBrew = snap?.missingRecommendedFormulas ?? (state.smartctlPath == nil ? ["smartmontools"] : [])
+    private var step1PermissionsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Industry Best-Practice Interactive Drag-and-Drop Banner (CleanMyMac / Pearcleaner / DaisyDisk pattern)
+            GlassCard(padding: 18, cornerRadius: 16) {
+                HStack(alignment: .center, spacing: 16) {
+                    DraggableMOAppIconTile()
 
-        return VStack(alignment: .leading, spacing: 14) {
-            // Completeness & New-Mac Auto-Completion Banner
-            GlassCard(padding: 16, cornerRadius: 16) {
-                HStack(spacing: 14) {
-                    Image(systemName: missingBrew.isEmpty && state.homebrewPath != nil ? "checkmark.seal.fill" : "shippingbox.fill")
-                        .font(.title2)
-                        .foregroundStyle(missingBrew.isEmpty && state.homebrewPath != nil ? MOTheme.emerald : MOTheme.sky)
-
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
+                            Text(l10n.t("快速授权技巧：直接拖入 MO.app 图标到系统设置", "Quick Grant Tip: Drag MO.app Directly into System Settings"))
+                                .font(.subheadline.weight(.semibold))
+                            statusPill(
+                                ok: state.hasFullDiskAccess,
+                                okText: l10n.t("完全磁盘访问已就绪", "FDA Active"),
+                                warnText: l10n.t("待授权增强", "Optional Setup")
+                            )
+                        }
                         Text(l10n.t(
-                            "本机环境完整度：\(snap?.completenessPercent ?? 0)%（缺失插件可随时在侧边栏「依赖与插件」补全或更新）",
-                            "Environment Completeness: \(snap?.completenessPercent ?? 0)% (manage, update or uninstall anytime in Dependencies)"
-                        ))
-                        .font(.subheadline.weight(.semibold))
-
-                        Text(l10n.t(
-                            "新设备缺失 Homebrew 插件也不影响启动：MO 核心体检 90% 基于 macOS 原生工具，补全推荐插件后可解锁 100% 硬件寿命与深度能力。",
-                            "New Macs work right away: ~90% of MO uses built-in macOS tools; installing recommended Homebrew plugins unlocks 100% hardware telemetry."
+                            "macOS 默认不会在「完全磁盘访问」或「App 管理」列表里自动列出未授权应用。点击下方任一「打开设置」按钮后，直接按住左侧 MO 图标拖进系统设置列表并打开开关即可；切回本窗口将自动刷新授权状态。",
+                            "macOS hides ungranted apps from Privacy lists by default. Click any Open Settings button below, then drag the MO icon on the left straight into the System Settings list and toggle it on — status refreshes automatically when you return."
                         ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Spacer()
-
-                    if !missingBrew.isEmpty && state.homebrewPath != nil {
-                        Button {
-                            Task { await state.installAllMissingRecommendedDependencies() }
-                        } label: {
-                            if state.isDependencyBusy {
-                                HStack(spacing: 6) {
-                                    ProgressView().controlSize(.small)
-                                    Text(l10n.t("正在补全…", "Installing…"))
-                                }
-                            } else {
-                                Label(l10n.t("一键补全缺失插件", "Auto-Install Missing"), systemImage: "arrow.down.circle.fill")
+                        HStack(spacing: 8) {
+                            Button {
+                                state.revealMOAppInFinder()
+                            } label: {
+                                Label(l10n.t("在 Finder 中定位 MO.app", "Reveal MO.app in Finder"), systemImage: "folder")
+                                    .font(.caption.weight(.medium))
                             }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                state.copyMOAppBundlePath()
+                            } label: {
+                                Label(
+                                    state.appPathCopiedNotice ? l10n.t("✓ 已复制应用路径", "✓ App Path Copied") : l10n.t("复制路径 (⌘⇧G 粘贴)", "Copy Path (⌘⇧G)"),
+                                    systemImage: state.appPathCopiedNotice ? "checkmark" : "doc.on.doc"
+                                )
+                                .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                state.refreshSystemPermissions()
+                            } label: {
+                                Label(l10n.t("刷新状态", "Re-check"), systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(MOTheme.sky)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(MOTheme.emerald)
-                        .disabled(state.isDependencyBusy)
-                    } else if state.homebrewPath == nil {
-                        Button {
-                            DependencyInspector.openOfficialHomebrewInstallerInTerminal()
-                        } label: {
-                            Label(l10n.t("引导安装 Homebrew", "Install Homebrew"), systemImage: "terminal")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(MOTheme.sky)
+                        .padding(.top, 2)
                     }
 
-                    Button {
-                        state.selectedSection = .dependencies
-                    } label: {
-                        Label(l10n.t("管理全部插件 →", "Manage Plugins →"), systemImage: "shippingbox")
+                    Spacer(minLength: 0)
+                }
+            }
+
+            // Unified 2×2 macOS Privacy & Security Permission Matrix
+            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+                GridRow {
+                    // 1. Full Disk Access (Privacy_AllFiles)
+                    permissionCard(
+                        icon: "lock.open.display",
+                        iconColor: MOTheme.emerald,
+                        title: l10n.t("完全磁盘访问权限", "Full Disk Access"),
+                        badgeOK: state.hasFullDiskAccess,
+                        badgeOKText: l10n.t("已授权", "Granted"),
+                        badgeWarnText: l10n.t("强烈推荐", "Recommended"),
+                        description: l10n.t(
+                            "用于只读核查 Time Machine 快照、系统诊断/写盘日志（/Library/Logs/DiagnosticReports）、受保护容器与全盘空间扫描。暂不授权也可完成约 90% 的基础检测。",
+                            "Enables read-only inspection of Time Machine snapshots, system write logs (/Library/Logs/DiagnosticReports), protected containers, and full disk visualization."
+                        ),
+                        buttonTitle: l10n.t("打开「完全磁盘访问」设置", "Open Full Disk Access"),
+                        prominent: !state.hasFullDiskAccess
+                    ) {
+                        state.openFullDiskAccessSettings()
+                    }
+
+                    // 2. App Management (Privacy_AppBundles)
+                    permissionCard(
+                        icon: "app.badge.checkmark",
+                        iconColor: MOTheme.sky,
+                        title: l10n.t("App 管理权限", "App Management"),
+                        badgeOK: false,
+                        badgeOKText: l10n.t("已配置", "Configured"),
+                        badgeWarnText: l10n.t("扫描软件推荐", "For App Cleanup"),
+                        description: l10n.t(
+                            "在「文件清理」中扫描 /Applications 软件体积、将废弃 App 安全移入系统回收站或管理软件本体时，macOS 会要求此项授权。可直接把上方 MO 图标拖入该列表。",
+                            "Required by macOS when scanning /Applications bundles, trashing unused apps in File Cleaner, or updating application bundles. Drag the MO icon above into this list."
+                        ),
+                        buttonTitle: l10n.t("打开「App 管理」设置", "Open App Management"),
+                        prominent: false
+                    ) {
+                        state.openAppManagementSettings()
+                    }
+                }
+
+                GridRow {
+                    // 3. Files & Folders (Privacy_FilesAndFolders)
+                    permissionCard(
+                        icon: "folder.badge.gearshape",
+                        iconColor: MOTheme.gold,
+                        title: l10n.t("文件和文件夹", "Files & Folders"),
+                        badgeOK: state.hasFullDiskAccess,
+                        badgeOKText: l10n.t("已由全盘访问覆盖", "Covered by FDA"),
+                        badgeWarnText: l10n.t("按需弹窗授权", "Prompted on Scan"),
+                        description: l10n.t(
+                            "用于扫描「桌面」「文稿」「下载」及外接磁盘卷（/Volumes/*）的占用情况与跨卷防误删核验。若已授予「完全磁盘访问」，系统会自动涵盖此项，无需重复开启。",
+                            "Used to scan Desktop, Documents, Downloads, and external /Volumes/* drives. Automatically covered once Full Disk Access is granted."
+                        ),
+                        buttonTitle: l10n.t("打开「文件和文件夹」设置", "Open Files & Folders"),
+                        prominent: false
+                    ) {
+                        state.openFilesAndFoldersSettings()
+                    }
+
+                    // 4. Automation (Privacy_Automation)
+                    permissionCard(
+                        icon: "terminal.fill",
+                        iconColor: Color.secondary,
+                        title: l10n.t("自动化（终端）", "Automation (Terminal)"),
+                        badgeOK: state.homebrewPath != nil,
+                        badgeOKText: l10n.t("当前无需开启", "Not Needed Now"),
+                        badgeWarnText: l10n.t("仅装 Homebrew 时", "Homebrew Install Only"),
+                        description: l10n.t(
+                            "仅当本机尚未安装 Homebrew、点击由 MO 自动拉起系统「终端」执行官方安装脚本时才会按需弹窗请求。本机已有 Homebrew 时全程不会触发。",
+                            "Only requested on demand if Homebrew is missing and you launch the guided Terminal installer. Never needed when Homebrew is already installed."
+                        ),
+                        buttonTitle: l10n.t("打开「自动化」设置", "Open Automation"),
+                        prominent: false
+                    ) {
+                        state.openAutomationSettings()
+                    }
+                }
+            }
+
+            // Bottom Privacy Assurance + Clean Link to Dependencies Tab (Zero Duplicate Dependency UI)
+            HStack(spacing: 10) {
+                Image(systemName: "hand.raised.shield.fill")
+                    .font(.caption)
+                    .foregroundStyle(MOTheme.emerald)
+                Text(l10n.t(
+                    "最小权限承诺：MO 绝不申请摄像头、麦克风、录屏、通讯录、定位或辅助功能等任何无关权限。",
+                    "Least-Privilege Promise: MO never requests Camera, Microphone, Screen Recording, Contacts, Location, or Accessibility."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    state.selectedSection = .dependencies
+                } label: {
+                    Label(l10n.t("前往「依赖与插件」管理 smartctl / Ollama →", "Manage smartctl & Ollama in Dependencies →"), systemImage: "shippingbox")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(MOTheme.sky)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func permissionCard(
+        icon: String,
+        iconColor: Color,
+        title: String,
+        badgeOK: Bool,
+        badgeOKText: String,
+        badgeWarnText: String,
+        description: String,
+        buttonTitle: String,
+        prominent: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        GlassCard(padding: 18, fillHeight: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(iconColor)
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 4)
+                    statusPill(ok: badgeOK, okText: badgeOKText, warnText: badgeWarnText)
+                }
+
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 6)
+
+                if prominent {
+                    Button(action: action) {
+                        Label(buttonTitle, systemImage: "gear")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MOTheme.emerald)
+                    .controlSize(.small)
+                } else {
+                    Button(action: action) {
+                        Label(buttonTitle, systemImage: "gear")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                }
-            }
-
-            Grid(horizontalSpacing: 16, verticalSpacing: 16) {
-                GridRow {
-                    // Left Card: smartctl
-                    GlassCard(padding: 20, fillHeight: true) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Label(l10n.t("NVMe SSD SMART 探针", "NVMe SSD SMART Probe"), systemImage: "internaldrive.fill")
-                                    .font(.headline)
-                                Spacer()
-                                statusPill(ok: state.smartctlPath != nil, okText: l10n.t("已就绪", "Ready"), warnText: l10n.t("推荐补全", "Recommended"))
-                            }
-
-                            Text(state.smartctlPath != nil
-                                 ? l10n.t("已检测到 `\(state.smartctlPath!)`，可精确读取磨损百分比、SSD 温度、累计写入 TBW 与异常关机计数。", "Detected `\(state.smartctlPath!)` — exact wear %, temperature, TBW & unsafe shutdowns enabled.")
-                                 : l10n.t("未检测到 `smartctl`（不影响基础体检，将自动降级使用 diskutil）。通过 Homebrew 安装 smartmontools 可解锁完整 SSD 寿命指标。", "`smartctl` not found (basic diskutil still works). Install smartmontools via Homebrew for exact wear % & TBW."))
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            Spacer(minLength: 8)
-
-                            if state.smartctlPath == nil {
-                                if state.homebrewPath != nil {
-                                    HStack(spacing: 8) {
-                                        Button {
-                                            Task { await state.installBrewFormula("smartmontools") }
-                                        } label: {
-                                            if state.isInstallingSmartctl {
-                                                HStack(spacing: 6) {
-                                                    ProgressView().controlSize(.small)
-                                                    Text(l10n.t("正在安装...", "Installing..."))
-                                                }
-                                            } else {
-                                                Label(l10n.s(.onboardingInstallSmartctl), systemImage: "arrow.down.circle.fill")
-                                            }
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(MOTheme.sky)
-                                        .disabled(state.isDependencyBusy)
-
-                                        if state.isDependencyBusy {
-                                            Button(l10n.t("中止", "Cancel"), role: .destructive) {
-                                                state.cancelDependencyOperation()
-                                            }
-                                            .buttonStyle(.bordered)
-                                        }
-                                    }
-                                } else {
-                                    Button {
-                                        DependencyInspector.openOfficialHomebrewInstallerInTerminal()
-                                    } label: {
-                                        Label(l10n.t("先在终端安装 Homebrew", "Install Homebrew First"), systemImage: "terminal")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            } else {
-                                HStack {
-                                    Label(l10n.t("硬件底层寿命探针工作正常", "Hardware SMART telemetry active"), systemImage: "checkmark.circle.fill")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(MOTheme.emerald)
-                                    Spacer()
-                                    Button(l10n.t("检查更新 / 卸载", "Update / Manage")) {
-                                        state.selectedSection = .dependencies
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .font(.caption)
-                                    .foregroundStyle(MOTheme.sky)
-                                }
-                            }
-                        }
-                    }
-
-                    // Right Card: Full Disk Access
-                    GlassCard(padding: 20, fillHeight: true) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Label(l10n.t("完全磁盘访问权限 (FDA)", "Full Disk Access (FDA)"), systemImage: "lock.open.display")
-                                    .font(.headline)
-                                Spacer()
-                                statusPill(ok: state.hasFullDiskAccess, okText: l10n.t("已授权", "Granted"), warnText: l10n.t("可选增强", "Optional"))
-                            }
-
-                            Text(l10n.t(
-                                "授予完全磁盘访问后，MO 可只读核查时间机器备份列表、受保护容器与完整系统日志统计。即使暂不授权，依然可以流畅完成 90% 的核心审计。",
-                                "Unlocks Time Machine backup metadata and protected container sizes. 90% of diagnostics still work smoothly without FDA."
-                            ))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                            Spacer(minLength: 8)
-
-                            HStack(spacing: 10) {
-                                Button {
-                                    state.openFullDiskAccessSettings()
-                                } label: {
-                                    Label(l10n.s(.onboardingOpenFDA), systemImage: "gear")
-                                }
-                                .buttonStyle(.bordered)
-
-                                Button {
-                                    Task { await state.refreshReadiness(checkUpdates: false) }
-                                } label: {
-                                    Label(l10n.t("刷新检测", "Re-check"), systemImage: "arrow.clockwise")
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -459,7 +509,7 @@ public struct OnboardingView: View {
                     Button {
                         state.selectedSection = .aiForensics
                     } label: {
-                        Label(l10n.t("前往「AI 辅助诊断设置」高级调优 →", "Open Full AI Diagnostic Setup →"), systemImage: "slider.horizontal.3")
+                        Label(l10n.t("前往「AI 辅助诊断」高级调优 →", "Open AI Diagnostics →"), systemImage: "slider.horizontal.3")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
@@ -706,7 +756,7 @@ public struct OnboardingView: View {
                 Divider()
 
                 HStack {
-                    Text(l10n.t("全部设置均随时可在左侧「首次引导与依赖」或「AI 辅助诊断设置」中修改。", "All preferences remain editable anytime in Onboarding or AI Diagnostic Setup."))
+                    Text(l10n.t("全部设置均随时可在左侧「首次引导与授权」或「AI 辅助诊断」中修改。", "All preferences remain editable anytime in Onboarding & Access or AI Diagnostics."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -749,10 +799,79 @@ public struct OnboardingView: View {
     }
 }
 
-// MARK: - Floating Feedback Bubble (Hover-to-Expand X & Mail Satellite Bubbles)
+// MARK: - Draggable MO.app Icon Tile (Drag Straight Into macOS Privacy Lists)
+
+private struct DraggableMOAppIconTile: View {
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+    @State private var isHovered: Bool = false
+
+    private var appIcon: NSImage {
+        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 52, height: 52)
+                .shadow(color: MOTheme.sky.opacity(isHovered ? 0.34 : 0.16), radius: isHovered ? 10 : 5, y: 3)
+                .scaleEffect(isHovered ? 1.05 : 1.0)
+
+            HStack(spacing: 3) {
+                Image(systemName: "hand.draw.fill")
+                    .font(.system(size: 9))
+                Text(l10n.t("按住拖拽", "Drag Me"))
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(MOTheme.sky)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: 96)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(scheme == .dark ? Color.white.opacity(isHovered ? 0.09 : 0.05) : Color.white.opacity(isHovered ? 0.88 : 0.68))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    MOTheme.sky.opacity(isHovered ? 0.65 : 0.35),
+                    style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onDrag {
+            NSItemProvider(object: Bundle.main.bundleURL as NSURL)
+        }
+        .animation(.easeOut(duration: 0.16), value: isHovered)
+        .onHover { hovering in
+            if hovering != isHovered {
+                isHovered = hovering
+                if hovering {
+                    NSCursor.openHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+        }
+        .onDisappear {
+            if isHovered {
+                isHovered = false
+                NSCursor.pop()
+            }
+        }
+        .help(l10n.t("按住此 MO 图标并直接拖入「系统设置 → 隐私与安全性」列表中", "Drag this MO icon directly into the macOS Privacy & Security list"))
+    }
+}
+
+// MARK: - Floating Feedback Bubble (Official MO App Icon + Y-Axis-Only Clamped Drag + Hover X & Mail)
 
 private struct OnboardingFeedbackBubble: View {
-    let isChinese: Bool
+    let availableHeight: CGFloat
+    @Environment(LocalizationManager.self) private var l10n
     @Environment(\.colorScheme) private var scheme
 
     @State private var isExpanded: Bool = false
@@ -760,6 +879,11 @@ private struct OnboardingFeedbackBubble: View {
     @State private var hoveredChannel: FeedbackChannel? = nil
     @State private var collapseTask: Task<Void, Never>? = nil
     @State private var cursorPushed: Bool = false
+
+    // Strictly Y-axis vertical offset (0 = bottom-right resting position, negative = higher up)
+    @State private var savedOffsetY: CGFloat = CGFloat(UserDefaults.standard.double(forKey: "mo.onboarding.feedback.yoffset"))
+    @State private var liveDragY: CGFloat = 0
+    @State private var isDragging: Bool = false
 
     private enum FeedbackChannel {
         case x
@@ -772,12 +896,31 @@ private struct OnboardingFeedbackBubble: View {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
+    private var appIconImage: NSImage {
+        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    }
+
+    /// Safe vertical movement envelope: keeps the trigger AND both expanded satellite bubbles inside the visible window.
+    private var minAllowedOffsetY: CGFloat {
+        // Reserve 22pt bottom padding + 48pt orb + ~134pt expanded bubbles + 36pt top margin = 240pt
+        let maxUpwardTravel = max(0, availableHeight - 240)
+        return -maxUpwardTravel
+    }
+
+    private func clampedY(_ raw: CGFloat) -> CGFloat {
+        min(0, max(minAllowedOffsetY, raw))
+    }
+
+    private var currentOffsetY: CGFloat {
+        clampedY(savedOffsetY + liveDragY)
+    }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
-            if isExpanded {
+            if isExpanded && !isDragging {
                 satelliteBubbleRow(
                     channel: .x,
-                    label: isChinese ? "在 X 上联系我" : "Follow on X",
+                    label: l10n.t("在 X 上联系我", "Follow on X"),
                     subtitle: "@lipeng0820",
                     gradient: LinearGradient(
                         colors: scheme == .dark
@@ -801,7 +944,7 @@ private struct OnboardingFeedbackBubble: View {
 
                 satelliteBubbleRow(
                     channel: .mail,
-                    label: isChinese ? "发送反馈邮件" : "Email Feedback",
+                    label: l10n.t("发送反馈邮件", "Email Feedback"),
                     subtitle: "【MO问题反馈】",
                     gradient: LinearGradient(
                         colors: [Color(red: 0.18, green: 0.42, blue: 1.0), Color(red: 0.22, green: 0.74, blue: 0.97)],
@@ -822,52 +965,115 @@ private struct OnboardingFeedbackBubble: View {
                 ))
             }
 
-            // Primary Floating Feedback Orb (custom MO speech-bubble visor glyph)
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.08, green: 0.80, blue: 0.72),
-                                Color(red: 0.14, green: 0.56, blue: 0.96)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+            // Primary Floating Feedback Orb using MO.app's Official Icon (Y-Axis-Only Draggable)
+            HStack(spacing: 6) {
+                if isExpanded || isDragging {
+                    Image(systemName: "arrow.up.and.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.82))
                         )
-                    )
-                    .frame(width: 46, height: 46)
+                        .overlay(
+                            Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.7)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+
+                ZStack(alignment: .bottomTrailing) {
+                    // Circular halo frame displaying MO.app's exact icon visual identity
+                    ZStack {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.08, green: 0.84, blue: 0.76),
+                                        Color(red: 0.12, green: 0.52, blue: 0.98)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 48, height: 48)
+
+                        Image(nsImage: appIconImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(Circle())
+                    }
                     .overlay(
                         Circle()
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [Color.white.opacity(0.68), Color.white.opacity(0.16)],
+                                    colors: [Color.white.opacity(0.78), Color.white.opacity(0.22)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 1.15
+                                lineWidth: 1.4
                             )
                     )
                     .shadow(
-                        color: Color(red: 0.10, green: 0.62, blue: 0.90).opacity(isExpanded ? 0.46 : 0.30),
-                        radius: isExpanded ? 14 : 9,
-                        y: isExpanded ? 5 : 4
+                        color: Color(red: 0.10, green: 0.62, blue: 0.94).opacity(isDragging ? 0.52 : (isExpanded ? 0.44 : 0.30)),
+                        radius: isDragging ? 16 : (isExpanded ? 13 : 9),
+                        y: isDragging ? 7 : 4
                     )
 
-                MOFeedbackLogoGlyph(isExpanded: isExpanded)
-                    .frame(width: 24, height: 24)
-            }
-            .scaleEffect(isExpanded ? 1.06 : 1.0)
-            .contentShape(Circle())
-            .help(isChinese ? "悬停联系作者与反馈问题" : "Hover to send feedback via X or Email")
-            .onTapGesture {
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                    isExpanded.toggle()
+                    // Subtle chat indicator badge at bottom-right corner
+                    ZStack {
+                        Circle()
+                            .fill(scheme == .dark ? Color(red: 0.09, green: 0.13, blue: 0.20) : Color.white)
+                            .frame(width: 17, height: 17)
+                        Image(systemName: "ellipsis.bubble.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(MOTheme.sky)
+                    }
+                    .shadow(color: Color.black.opacity(0.16), radius: 2, y: 1)
+                    .offset(x: 2, y: 2)
                 }
+                .scaleEffect(isDragging ? 1.09 : (isExpanded ? 1.05 : 1.0))
+                .contentShape(Circle())
+                .gesture(
+                    DragGesture(minimumDistance: 3)
+                        .onChanged { value in
+                            if !isDragging {
+                                isDragging = true
+                                isExpanded = false
+                            }
+                            // Strictly Y-axis only; X translation is intentionally ignored
+                            liveDragY = value.translation.height
+                        }
+                        .onEnded { value in
+                            let finalY = clampedY(savedOffsetY + value.translation.height)
+                            savedOffsetY = finalY
+                            liveDragY = 0
+                            isDragging = false
+                            UserDefaults.standard.set(Double(finalY), forKey: "mo.onboarding.feedback.yoffset")
+                        }
+                )
+                .onTapGesture {
+                    guard !isDragging else { return }
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                        isExpanded.toggle()
+                    }
+                }
+                .help(l10n.t("悬停展开反馈入口 · 上下拖动可调整位置", "Hover for feedback options · Drag vertically to reposition"))
             }
         }
+        .offset(x: 0, y: currentOffsetY)
         .padding(.top, isExpanded ? 6 : 0)
         .padding(.leading, isExpanded ? 6 : 0)
         .contentShape(Rectangle())
+        .onChange(of: availableHeight) { _, _ in
+            let reClamped = clampedY(savedOffsetY)
+            if reClamped != savedOffsetY {
+                savedOffsetY = reClamped
+            }
+        }
         .onHover { hovering in
             isHoveringContainer = hovering
             collapseTask?.cancel()
@@ -876,8 +1082,10 @@ private struct OnboardingFeedbackBubble: View {
                     NSCursor.pointingHand.push()
                     cursorPushed = true
                 }
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
-                    isExpanded = true
+                if !isDragging {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
+                        isExpanded = true
+                    }
                 }
             } else {
                 if cursorPushed {
@@ -965,9 +1173,10 @@ private struct OnboardingFeedbackBubble: View {
         components.scheme = "mailto"
         components.path = "lipeng0820@gmail.com"
         let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
-        let body = isChinese
-            ? "你好，我在使用 MO-Clean（摸可零）v\(appVersion) 时想反馈以下问题或建议：\n\n• macOS 版本：\(osVersion)\n• 具体描述：\n"
-            : "Hi! Feedback for MO-Clean v\(appVersion):\n\n• macOS: \(osVersion)\n• Details:\n"
+        let body = l10n.t(
+            "你好，我在使用 MO-Clean（摸可零）v\(appVersion) 时想反馈以下问题或建议：\n\n• macOS 版本：\(osVersion)\n• 具体描述：\n",
+            "Hi! Feedback for MO-Clean v\(appVersion):\n\n• macOS: \(osVersion)\n• Details:\n"
+        )
         components.queryItems = [
             URLQueryItem(name: "subject", value: "【MO问题反馈】"),
             URLQueryItem(name: "body", value: body)
@@ -975,59 +1184,6 @@ private struct OnboardingFeedbackBubble: View {
         if let url = components.url {
             NSWorkspace.shared.open(url)
         }
-    }
-}
-
-/// Custom-drawn MO feedback icon: sleek white speech bubble carrying MO's signature twin glowing eyes visor.
-private struct MOFeedbackLogoGlyph: View {
-    let isExpanded: Bool
-
-    var body: some View {
-        ZStack {
-            SpeechBubbleShape()
-                .fill(Color.white)
-                .shadow(color: Color.black.opacity(0.10), radius: 1.5, y: 1)
-
-            // Signature mini MO visor inside the speech bubble
-            Capsule(style: .continuous)
-                .fill(Color(red: 0.06, green: 0.13, blue: 0.24))
-                .frame(width: 14.5, height: 7.4)
-                .offset(y: -1.4)
-
-            HStack(spacing: 3.4) {
-                Capsule(style: .continuous)
-                    .fill(Color(red: 0.34, green: 0.96, blue: 0.92))
-                    .frame(width: 3.3, height: isExpanded ? 4.0 : 3.1)
-                Capsule(style: .continuous)
-                    .fill(Color(red: 0.34, green: 0.96, blue: 0.92))
-                    .frame(width: 3.3, height: isExpanded ? 4.0 : 3.1)
-            }
-            .offset(y: -1.4)
-            .animation(.spring(response: 0.26, dampingFraction: 0.72), value: isExpanded)
-        }
-    }
-}
-
-/// Smooth rounded chat-bubble silhouette with a crisp bottom-right tail.
-private struct SpeechBubbleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        let bubbleRect = CGRect(x: rect.minX + w * 0.05, y: rect.minY + h * 0.08, width: w * 0.90, height: h * 0.72)
-        var p = Path(roundedRect: bubbleRect, cornerRadius: bubbleRect.height * 0.40, style: .continuous)
-
-        // Subtle curved pointer tail at bottom-right
-        p.move(to: CGPoint(x: rect.minX + w * 0.62, y: bubbleRect.maxY - 1.5))
-        p.addQuadCurve(
-            to: CGPoint(x: rect.minX + w * 0.87, y: rect.maxY - h * 0.06),
-            control: CGPoint(x: rect.minX + w * 0.74, y: rect.maxY - h * 0.05)
-        )
-        p.addQuadCurve(
-            to: CGPoint(x: rect.minX + w * 0.80, y: bubbleRect.maxY - 3.5),
-            control: CGPoint(x: rect.minX + w * 0.84, y: bubbleRect.maxY + 1.2)
-        )
-        p.closeSubpath()
-        return p
     }
 }
 

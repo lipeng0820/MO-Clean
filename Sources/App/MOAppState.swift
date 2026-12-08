@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import AppKit
+import Darwin
 
 @MainActor
 @Observable
@@ -23,6 +24,7 @@ public final class MOAppState {
     public var smartctlPath: String?
     public var homebrewPath: String?
     public var hasFullDiskAccess: Bool = false
+    public var appPathCopiedNotice: Bool = false
     public var detectedOllamaModels: [String] = []
     public var fetchedModels: [String] = [] {
         didSet { saveCurrentProviderProfile() }
@@ -113,11 +115,15 @@ public final class MOAppState {
     private var activeDiskScanControl: DiskScanControlToken?
     private var diskScanGeneration: Int = 0
 
+    // In-App GitHub Releases Hot-Updater (Option A)
+    public let updater = AppUpdater()
+
     public init() {
         loadPersistedState()
         Task {
             await refreshReadiness()
         }
+        updater.scheduleSilentStartupCheck()
     }
 
     // MARK: - Readiness & Full Dependency Lifecycle Management
@@ -134,7 +140,7 @@ public final class MOAppState {
         dependencySnapshot = snap
         homebrewPath = snap.homebrewPath
         smartctlPath = snap.dependencies.first(where: { $0.id == "smartmontools" })?.binaryPath
-        hasFullDiskAccess = FileManager.default.isReadableFile(atPath: "/Library/Preferences/com.apple.TimeMachine.plist")
+        refreshSystemPermissions()
 
         let models = await LLMClient.detectLocalOllamaModels()
         detectedOllamaModels = models
@@ -353,23 +359,45 @@ public final class MOAppState {
         )
     }
 
+    private func sanitizedBaseURL(_ raw: String, for provider: LLMProviderType) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return provider.defaultBaseURL }
+        let normalized = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let otherDefaults = LLMProviderType.allCases
+            .filter { $0 != provider }
+            .map { $0.defaultBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() }
+        if otherDefaults.contains(normalized) {
+            return provider.defaultBaseURL
+        }
+        return trimmed
+    }
+
     public func switchLLMProvider(to provider: LLMProviderType) {
         guard provider.isAvailable else { return }
-        // Persist current provider's settings before switching
+        // 1. Persist outgoing provider's settings cleanly BEFORE changing llmConfig.provider
         saveCurrentProviderProfile()
 
-        llmConfig.provider = provider
+        // 2. Atomically switch provider + baseURL + model + fetchedModels with persistence suppressed
+        //    so llmConfig.didSet never overwrites the incoming provider with the outgoing provider's Base URL.
+        isRestoringPersistedState = true
+        var nextConfig = llmConfig
+        nextConfig.provider = provider
         if let saved = providerProfiles[provider.rawValue] {
-            llmConfig.baseURL = saved.baseURL.isEmpty ? provider.defaultBaseURL : saved.baseURL
-            llmConfig.model = saved.model.isEmpty ? provider.defaultModel : saved.model
+            nextConfig.baseURL = sanitizedBaseURL(saved.baseURL, for: provider)
+            nextConfig.model = saved.model.isEmpty ? provider.defaultModel : saved.model
             fetchedModels = saved.fetchedModels
         } else {
-            llmConfig.baseURL = provider.defaultBaseURL
-            llmConfig.model = provider == .ollama
+            nextConfig.baseURL = provider.defaultBaseURL
+            nextConfig.model = provider == .ollama
                 ? (detectedOllamaModels.first ?? provider.defaultModel)
                 : provider.defaultModel
             fetchedModels = []
         }
+        llmConfig = nextConfig
+        isRestoringPersistedState = false
+
+        persistLLMConfig()
+        saveCurrentProviderProfile()
         fetchModelsStatus = nil
         aiConnectionStatus = nil
     }
@@ -467,9 +495,62 @@ public final class MOAppState {
         selectedSection = .onboarding
     }
 
+    public func refreshSystemPermissions() {
+        hasFullDiskAccess = Self.probeFullDiskAccess()
+    }
+
+    /// Non-prompting kernel read probe for Full Disk Access (avoids POSIX-only false positives).
+    private static func probeFullDiskAccess() -> Bool {
+        let probes = [
+            "/Library/Preferences/com.apple.TimeMachine.plist",
+            "/Library/Application Support/com.apple.TCC/TCC.db",
+            "\(NSHomeDirectory())/Library/Application Support/com.apple.TCC/TCC.db"
+        ]
+        for path in probes {
+            let fd = Darwin.open(path, O_RDONLY)
+            if fd >= 0 {
+                Darwin.close(fd)
+                return true
+            }
+        }
+        return false
+    }
+
     public func openFullDiskAccessSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+        openPrivacyPane("Privacy_AllFiles")
+    }
+
+    public func openAppManagementSettings() {
+        openPrivacyPane("Privacy_AppBundles")
+    }
+
+    public func openFilesAndFoldersSettings() {
+        openPrivacyPane("Privacy_FilesAndFolders")
+    }
+
+    public func openAutomationSettings() {
+        openPrivacyPane("Privacy_Automation")
+    }
+
+    private func openPrivacyPane(_ anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
+        } else if let fallback = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy") {
+            NSWorkspace.shared.open(fallback)
+        }
+    }
+
+    public func revealMOAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
+    public func copyMOAppBundlePath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Bundle.main.bundlePath, forType: .string)
+        appPathCopiedNotice = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            self.appPathCopiedNotice = false
         }
     }
 
@@ -842,7 +923,7 @@ public final class MOAppState {
 
         let systemPrompt = l10n.isChinese
             ? "你是 MO 的资深 macOS 运维取证顾问。你的风格克制、专业、不制造焦虑。请基于脱敏 JSON 遥测数据：1) 找出跨指标的隐藏根因关联；2) 指出哪些问题真正影响体验或 SSD 寿命，哪些完全不必折腾；3) 给出温和、可落地的建议。回答简洁清晰，使用 Markdown。"
-            : "You are MO's calm senior macOS forensics specialist. Be clinical, empathetic, and anti-anxiety. Based on the redacted JSON telemetry: 1) uncover cross-signal root causes static rules miss; 2) clarify what genuinely impacts responsiveness or SSD longevity vs what can safely be ignored; 3) give practical, non-destructive guidance in concise Markdown."
+            : "You are MO's calm senior macOS forensics specialist. Be clinical, empathetic, and anti-anxiety. Based on the redacted JSON telemetry: 1) uncover cross-signal root causes static rules miss; 2) clarify what genuinely impacts responsiveness or SSD longevity vs what can safely be ignored; 3) give practical, non-destructive guidance in concise Markdown. \(l10n.aiReplyLanguageInstruction)"
 
         let userPrompt = "Telemetry Snapshot:\n```json\n\(payload)\n```"
 
@@ -877,7 +958,7 @@ public final class MOAppState {
 
         let sys = l10n.isChinese
             ? "你是 MO 的防误删安全审核 AI。用 3~4 句通俗、克制的中文回答：1) 这项数据/服务是什么？2) 清理或停用后会不会影响正常使用或丢失数据？3) 建议清理还是保留？"
-            : "You are MO's deletion safety co-pilot. Answer concisely in 3-4 sentences: 1) What is this item? 2) Could removing/disabling break anything or lose user data? 3) Clear recommendation: clean or keep?"
+            : "You are MO's deletion safety co-pilot. Answer concisely in 3-4 sentences: 1) What is this item? 2) Could removing/disabling break anything or lose user data? 3) Clear recommendation: clean or keep? \(l10n.aiReplyLanguageInstruction)"
 
         let prompt = """
         Item: \(item.titleEN)
@@ -919,7 +1000,7 @@ public final class MOAppState {
         let apiKey = overrideTrimmed.isEmpty ? KeychainStore.loadAPIKey(for: llmConfig.provider) : overrideTrimmed
         let sys = l10n.isChinese
             ? "你是 MO 内置的 macOS 系统健康顾问。请严格基于用户的脱敏体检数据回答追问，尊重用户保留多套软件/远控的习惯，绝不建议盲删未知文件。"
-            : "You are MO's built-in macOS health advisor. Answer strictly based on the user's redacted audit telemetry, respect their workflow preferences, and never recommend blind deletion."
+            : "You are MO's built-in macOS health advisor. Answer strictly based on the user's redacted audit telemetry, respect their workflow preferences, and never recommend blind deletion. \(l10n.aiReplyLanguageInstruction)"
 
         let userPrompt = "Current Telemetry:\n\(payload)\n\nUser Question: \(trimmed)"
         do {
@@ -1181,11 +1262,19 @@ public final class MOAppState {
             intentProfile = decoded
         }
         if let data = UserDefaults.standard.data(forKey: "mo.llm.profiles.v1"),
-           let decoded = try? JSONDecoder().decode([String: PersistedProviderProfile].self, from: data) {
+           var decoded = try? JSONDecoder().decode([String: PersistedProviderProfile].self, from: data) {
+            // Auto-heal any profiles previously poisoned with another provider's defaultBaseURL
+            for provider in LLMProviderType.allCases {
+                if var prof = decoded[provider.rawValue] {
+                    prof.baseURL = sanitizedBaseURL(prof.baseURL, for: provider)
+                    decoded[provider.rawValue] = prof
+                }
+            }
             providerProfiles = decoded
         }
         if let data = UserDefaults.standard.data(forKey: "mo.llmconfig"),
-           let decoded = try? JSONDecoder().decode(LLMConfiguration.self, from: data) {
+           var decoded = try? JSONDecoder().decode(LLMConfiguration.self, from: data) {
+            decoded.baseURL = sanitizedBaseURL(decoded.baseURL, for: decoded.provider)
             llmConfig = decoded
             if let savedProfile = providerProfiles[decoded.provider.rawValue] {
                 fetchedModels = savedProfile.fetchedModels

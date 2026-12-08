@@ -1,0 +1,693 @@
+import Foundation
+import AppKit
+import CryptoKit
+import Observation
+
+// MARK: - GitHub Release Models
+
+public struct GitHubReleaseInfo: Sendable, Equatable {
+    public let tagName: String
+    public let version: String
+    public let title: String
+    public let releaseNotes: String
+    public let htmlURL: URL
+    public let publishedAt: Date?
+    public let dmgAssetName: String
+    public let dmgDownloadURL: URL
+    public let dmgSizeBytes: Int64
+    public let expectedSHA256: String?
+}
+
+public enum AppUpdatePhase: Equatable, Sendable {
+    case idle
+    case checking
+    case upToDate(checkedAt: Date)
+    case available(GitHubReleaseInfo)
+    case downloading(release: GitHubReleaseInfo, progress: Double, receivedBytes: Int64, totalBytes: Int64)
+    case verifying(release: GitHubReleaseInfo, detail: String)
+    case installing(release: GitHubReleaseInfo)
+    case fallbackOpenedDMG(release: GitHubReleaseInfo, dmgPath: String)
+    case failed(message: String, releasePageURL: URL)
+}
+
+// MARK: - Native Zero-Dependency GitHub Releases Hot-Updater (Option A)
+
+/// Checks `https://api.github.com/repos/lipeng0820/MO-Clean/releases/latest`, downloads the notarized `.dmg`,
+/// verifies SHA-256 & Apple `Developer ID Application (PQU5QBQ649)` signature inside the mounted volume,
+/// and atomically hot-replaces the running `MO.app` with automatic relaunch (falling back gracefully to
+/// opening the styled `.dmg` whenever the running app resides on a read-only or translocated path).
+@MainActor
+@Observable
+public final class AppUpdater {
+    public nonisolated static let repoOwner = "lipeng0820"
+    public nonisolated static let repoName = "MO-Clean"
+    public nonisolated static let expectedTeamID = "PQU5QBQ649"
+    public nonisolated static let expectedBundleID = "com.mo.macvitals"
+
+    public nonisolated static let releasesPageURL = URL(string: "https://github.com/lipeng0820/MO-Clean/releases")!
+    private nonisolated static let latestAPIURL = URL(string: "https://api.github.com/repos/lipeng0820/MO-Clean/releases/latest")!
+
+    public var phase: AppUpdatePhase = .idle
+    public var showUpdateSheet: Bool = false
+    public var availableRelease: GitHubReleaseInfo? = nil
+
+    public var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }
+
+    public var hasAvailableUpdate: Bool {
+        availableRelease != nil
+    }
+
+    private var activeTask: Task<Void, Never>?
+    private var downloadController: ActiveDownloadController?
+
+    public init() {}
+
+    /// Silent check shortly after launch (throttled to at most once every 6 hours).
+    public func scheduleSilentStartupCheck() {
+        let lastTs = UserDefaults.standard.double(forKey: "mo.updater.lastAutoCheck")
+        let sixHours: TimeInterval = 6 * 3600
+        guard Date().timeIntervalSince1970 - lastTs >= sixHours else { return }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            await checkForUpdates(userInitiated: false)
+        }
+    }
+
+    public func checkForUpdates(userInitiated: Bool) async {
+        if case .downloading = phase { return }
+        if case .verifying = phase { return }
+        if case .installing = phase { return }
+
+        if userInitiated {
+            showUpdateSheet = true
+        }
+        phase = .checking
+
+        let l10n = LocalizationManager.shared
+        do {
+            let release = try await fetchLatestRelease()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "mo.updater.lastAutoCheck")
+
+            if Self.compareSemVer(release.version, currentVersion) > 0 {
+                availableRelease = release
+                phase = .available(release)
+            } else {
+                availableRelease = nil
+                phase = .upToDate(checkedAt: Date())
+            }
+        } catch {
+            if userInitiated {
+                phase = .failed(
+                    message: l10n.t(
+                        "检查更新失败：\(error.localizedDescription)",
+                        "Update check failed: \(error.localizedDescription)"
+                    ),
+                    releasePageURL: Self.releasesPageURL
+                )
+            } else {
+                phase = .idle
+            }
+        }
+    }
+
+    public func startHotUpdate(for release: GitHubReleaseInfo) {
+        cancelActiveUpdate()
+        let l10n = LocalizationManager.shared
+        phase = .downloading(release: release, progress: 0, receivedBytes: 0, totalBytes: release.dmgSizeBytes)
+
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                // 1. Download DMG with live progress
+                let tempDir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("MO-Clean-Update-\(release.version)-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                let localDMG = tempDir.appendingPathComponent(release.dmgAssetName)
+
+                let controller = ActiveDownloadController()
+                self.downloadController = controller
+                try await controller.download(from: release.dmgDownloadURL, to: localDMG) { [weak self] received, expected in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        let total = expected > 0 ? expected : max(release.dmgSizeBytes, received)
+                        let pct = total > 0 ? min(1.0, Double(received) / Double(total)) : 0
+                        self.phase = .downloading(release: release, progress: pct, receivedBytes: received, totalBytes: total)
+                    }
+                }
+                self.downloadController = nil
+                try Task.checkCancellation()
+
+                // 2. Verify SHA-256 digest if GitHub API supplied one
+                if let expectedHex = release.expectedSHA256, !expectedHex.isEmpty {
+                    self.phase = .verifying(
+                        release: release,
+                        detail: l10n.t("正在校验安装包 SHA-256 完整性…", "Verifying DMG SHA-256 checksum…")
+                    )
+                    let actualHex = try await Self.computeSHA256OffMain(fileURL: localDMG)
+                    guard actualHex.lowercased() == expectedHex.lowercased() else {
+                        try? FileManager.default.removeItem(at: tempDir)
+                        throw UpdaterError.checksumMismatch
+                    }
+                }
+                try Task.checkCancellation()
+
+                // 3. Silently mount DMG read-only, verify MO.app Apple Developer ID signature & Team ID
+                self.phase = .verifying(
+                    release: release,
+                    detail: l10n.t("正在校验 Apple Developer ID 签名与公证状态…", "Verifying Apple Developer ID signature…")
+                )
+
+                let mountResult = try await Self.mountDMGSilently(dmgURL: localDMG)
+                let mountedAppURL = mountResult.mountPoint.appendingPathComponent("MO.app")
+
+                do {
+                    try await Self.verifySignedBundle(at: mountedAppURL)
+                } catch {
+                    Self.detachVolume(device: mountResult.device)
+                    try? FileManager.default.removeItem(at: tempDir)
+                    throw error
+                }
+                try Task.checkCancellation()
+
+                // 4. Decide Hot-Replace vs Graceful Styled-DMG Fallback
+                let currentAppURL = Bundle.main.bundleURL.standardizedFileURL
+                if Self.canHotReplaceInPlace(currentAppURL: currentAppURL) {
+                    self.phase = .installing(release: release)
+                    let stagedAppURL = tempDir.appendingPathComponent("MO.app")
+                    let copied = await Self.copyAppWithDitto(from: mountedAppURL, to: stagedAppURL)
+                    Self.detachVolume(device: mountResult.device)
+                    guard copied else {
+                        throw UpdaterError.stageCopyFailed
+                    }
+
+                    // Launch independent atomic swap & relaunch helper, then exit cleanly
+                    try Self.launchSwapAndRelaunchHelper(
+                        oldPID: ProcessInfo.processInfo.processIdentifier,
+                        stagedApp: stagedAppURL,
+                        targetApp: currentAppURL,
+                        cleanupDir: tempDir
+                    )
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    NSApp.terminate(nil)
+                } else {
+                    // Running from read-only volume / App Translocation / unwritable folder -> open verified DMG cleanly
+                    Self.detachVolume(device: mountResult.device)
+                    let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+                    let destDMG = downloadsDir.appendingPathComponent(release.dmgAssetName)
+                    try? FileManager.default.removeItem(at: destDMG)
+                    try FileManager.default.moveItem(at: localDMG, to: destDMG)
+                    try? FileManager.default.removeItem(at: tempDir)
+                    NSWorkspace.shared.open(destDMG)
+                    self.phase = .fallbackOpenedDMG(release: release, dmgPath: destDMG.path)
+                }
+            } catch is CancellationError {
+                self.downloadController = nil
+                self.phase = .available(release)
+            } catch {
+                self.downloadController = nil
+                self.phase = .failed(
+                    message: error.localizedDescription,
+                    releasePageURL: release.htmlURL
+                )
+            }
+        }
+    }
+
+    public func cancelActiveUpdate() {
+        downloadController?.cancel()
+        downloadController = nil
+        activeTask?.cancel()
+        activeTask = nil
+        if let rel = availableRelease {
+            phase = .available(rel)
+        } else {
+            phase = .idle
+        }
+    }
+
+    public func openReleasesInBrowser() {
+        let target = availableRelease?.htmlURL ?? Self.releasesPageURL
+        NSWorkspace.shared.open(target)
+    }
+
+    // MARK: - GitHub Releases API & SemVer Comparison
+
+    private func fetchLatestRelease() async throws -> GitHubReleaseInfo {
+        var req = URLRequest(url: Self.latestAPIURL)
+        req.timeoutInterval = 12
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("MO-Clean/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            if code == 403 {
+                throw UpdaterError.rateLimited
+            }
+            throw UpdaterError.httpError(code)
+        }
+
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = obj["tag_name"] as? String else {
+            throw UpdaterError.malformedResponse
+        }
+
+        let cleanVersion = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+        let title = (obj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "MO-Clean \(tag)"
+        let body = (obj["body"] as? String) ?? ""
+        let htmlURL = (obj["html_url"] as? String).flatMap(URL.init(string:)) ?? Self.releasesPageURL
+
+        var publishedDate: Date? = nil
+        if let pubStr = obj["published_at"] as? String {
+            let iso = ISO8601DateFormatter()
+            publishedDate = iso.date(from: pubStr)
+        }
+
+        let assets = (obj["assets"] as? [[String: Any]]) ?? []
+        let dmgAssets = assets.filter {
+            (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg")
+        }
+        let preferredAsset = dmgAssets.first(where: {
+            (($0["name"] as? String) ?? "").lowercased().contains("arm64")
+        }) ?? dmgAssets.first
+
+        guard let asset = preferredAsset,
+              let assetName = asset["name"] as? String,
+              let dlStr = asset["browser_download_url"] as? String,
+              let dlURL = URL(string: dlStr) else {
+            throw UpdaterError.noDMGAssetFound
+        }
+
+        let size = (asset["size"] as? NSNumber)?.int64Value ?? 0
+        var sha256: String? = nil
+        if let digest = asset["digest"] as? String, digest.lowercased().hasPrefix("sha256:") {
+            sha256 = String(digest.dropFirst("sha256:".count))
+        }
+
+        return GitHubReleaseInfo(
+            tagName: tag,
+            version: cleanVersion,
+            title: title,
+            releaseNotes: body,
+            htmlURL: htmlURL,
+            publishedAt: publishedDate,
+            dmgAssetName: assetName,
+            dmgDownloadURL: dlURL,
+            dmgSizeBytes: size,
+            expectedSHA256: sha256
+        )
+    }
+
+    /// Strict Semantic Versioning comparison: returns >0 if `lhs > rhs`, <0 if `lhs < rhs`, 0 if equal.
+    public static func compareSemVer(_ lhs: String, _ rhs: String) -> Int {
+        func parse(_ s: String) -> ([Int], String?) {
+            let clean = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+            let parts = clean.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+            let nums = parts[0].split(separator: ".").map { Int($0) ?? 0 }
+            let pre = parts.count > 1 ? String(parts[1]) : nil
+            return (nums, pre)
+        }
+
+        let (aNums, aPre) = parse(lhs)
+        let (bNums, bPre) = parse(rhs)
+        let maxCount = max(aNums.count, bNums.count)
+        for i in 0..<maxCount {
+            let av = i < aNums.count ? aNums[i] : 0
+            let bv = i < bNums.count ? bNums[i] : 0
+            if av != bv { return av > bv ? 1 : -1 }
+        }
+        // Stable release > pre-release (e.g. 1.1.0 > 1.1.0-beta.1)
+        switch (aPre, bPre) {
+        case (nil, nil): return 0
+        case (nil, .some): return 1
+        case (.some, nil): return -1
+        case let (.some(a), .some(b)):
+            if a == b { return 0 }
+            return a > b ? 1 : -1
+        }
+    }
+
+    // MARK: - Verification, Mounting & Atomic Hot-Replace Helpers
+
+    private static func computeSHA256OffMain(fileURL: URL) async throws -> String {
+        try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let handle = try FileHandle(forReadingFrom: fileURL)
+                    defer { try? handle.close() }
+                    var hasher = SHA256()
+                    while true {
+                        let chunk = try handle.read(upToCount: 512 * 1024) ?? Data()
+                        if chunk.isEmpty { break }
+                        hasher.update(data: chunk)
+                    }
+                    let digest = hasher.finalize()
+                    let hex = digest.map { String(format: "%02x", $0) }.joined()
+                    cont.resume(returning: hex)
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private struct MountedVolume: Sendable {
+        let device: String
+        let mountPoint: URL
+    }
+
+    private static func mountDMGSilently(dmgURL: URL) async throws -> MountedVolume {
+        try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+                proc.arguments = ["attach", "-nobrowse", "-readonly", "-noverify", "-plist", dmgURL.path]
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
+                do {
+                    try proc.run()
+                    let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
+                    guard proc.terminationStatus == 0,
+                          let plist = try PropertyListSerialization.propertyList(from: outData, format: nil) as? [String: Any],
+                          let entities = plist["system-entities"] as? [[String: Any]] else {
+                        cont.resume(throwing: UpdaterError.mountFailed)
+                        return
+                    }
+                    for entity in entities {
+                        if let mp = entity["mount-point"] as? String,
+                           let dev = entity["dev-entry"] as? String, !mp.isEmpty {
+                            cont.resume(returning: MountedVolume(device: dev, mountPoint: URL(fileURLWithPath: mp)))
+                            return
+                        }
+                    }
+                    cont.resume(throwing: UpdaterError.mountFailed)
+                } catch {
+                    cont.resume(throwing: UpdaterError.mountFailed)
+                }
+            }
+        }
+    }
+
+    private static func detachVolume(device: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        proc.arguments = ["detach", "-quiet", "-force", device]
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
+    /// Strict security gate: verifies Bundle ID, deep codesign integrity, and Developer ID Team ID (`PQU5QBQ649`).
+    private static func verifySignedBundle(at appURL: URL) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard FileManager.default.fileExists(atPath: appURL.path) else {
+                    cont.resume(throwing: UpdaterError.appMissingInDMG)
+                    return
+                }
+
+                // 1. Check Bundle Identifier
+                let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
+                guard let plistData = try? Data(contentsOf: plistURL),
+                      let info = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+                      let bundleID = info["CFBundleIdentifier"] as? String,
+                      bundleID == expectedBundleID else {
+                    cont.resume(throwing: UpdaterError.signatureRejected)
+                    return
+                }
+
+                // 2. Verify deep strict codesign
+                let verifyProc = Process()
+                verifyProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+                verifyProc.arguments = ["--verify", "--deep", "--strict", appURL.path]
+                do {
+                    try verifyProc.run()
+                    verifyProc.waitUntilExit()
+                    guard verifyProc.terminationStatus == 0 else {
+                        cont.resume(throwing: UpdaterError.signatureRejected)
+                        return
+                    }
+                } catch {
+                    cont.resume(throwing: UpdaterError.signatureRejected)
+                    return
+                }
+
+                // 3. Verify TeamIdentifier matches official Apple Developer ID (PQU5QBQ649)
+                let inspectProc = Process()
+                inspectProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+                inspectProc.arguments = ["-dvv", appURL.path]
+                let errPipe = Pipe()
+                inspectProc.standardOutput = Pipe()
+                inspectProc.standardError = errPipe
+                do {
+                    try inspectProc.run()
+                    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    inspectProc.waitUntilExit()
+                    let text = String(decoding: errData, as: UTF8.self)
+                    let hasTeam = text.contains("TeamIdentifier=\(expectedTeamID)")
+                    let hasDevID = text.contains("Authority=Developer ID Application:")
+                    guard hasTeam && hasDevID else {
+                        cont.resume(throwing: UpdaterError.signatureRejected)
+                        return
+                    }
+                    cont.resume(returning: ())
+                } catch {
+                    cont.resume(throwing: UpdaterError.signatureRejected)
+                }
+            }
+        }
+    }
+
+    private static func canHotReplaceInPlace(currentAppURL: URL) -> Bool {
+        let path = currentAppURL.path
+        if path.hasPrefix("/Volumes/") || path.contains("AppTranslocation") {
+            return false
+        }
+        let parent = currentAppURL.deletingLastPathComponent().path
+        let fm = FileManager.default
+        return fm.isWritableFile(atPath: parent) && fm.isWritableFile(atPath: path)
+    }
+
+    private static func copyAppWithDitto(from src: URL, to dst: URL) async -> Bool {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                proc.arguments = [src.path, dst.path]
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                    cont.resume(returning: proc.terminationStatus == 0)
+                } catch {
+                    cont.resume(returning: false)
+                }
+            }
+        }
+    }
+
+    /// Launches a detached POSIX shell script that waits for the current MO PID to terminate,
+    /// atomically swaps the bundle with rollback protection, cleans temp files, and opens the new MO.app.
+    private static func launchSwapAndRelaunchHelper(
+        oldPID: Int32,
+        stagedApp: URL,
+        targetApp: URL,
+        cleanupDir: URL
+    ) throws {
+        let script = """
+        OLD_PID="$1"
+        STAGED="$2"
+        TARGET="$3"
+        CLEANUP="$4"
+        BACKUP="${TARGET}.mo_prev_backup"
+
+        # Wait up to 15s for the current MO process to exit cleanly
+        i=0
+        while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 75 ]; do
+            sleep 0.2
+            i=$((i + 1))
+        done
+
+        /usr/bin/xattr -dr com.apple.quarantine "$STAGED" 2>/dev/null || true
+        rm -rf "$BACKUP" 2>/dev/null || true
+
+        if mv "$TARGET" "$BACKUP"; then
+            if mv "$STAGED" "$TARGET"; then
+                rm -rf "$BACKUP" 2>/dev/null || true
+                /usr/bin/open -n "$TARGET"
+            else
+                # Automatic rollback if swap failed
+                mv "$BACKUP" "$TARGET" 2>/dev/null || true
+                /usr/bin/open -n "$TARGET"
+            fi
+        else
+            /usr/bin/open -n "$TARGET"
+        fi
+
+        rm -rf "$CLEANUP" 2>/dev/null || true
+        """
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", script, "mo-hot-swap", "\(oldPID)", stagedApp.path, targetApp.path, cleanupDir.path]
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+    }
+}
+
+// MARK: - Streaming Download Controller
+
+private final class ActiveDownloadController: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+    private var destinationURL: URL?
+    private var onProgress: (@Sendable (Int64, Int64) -> Void)?
+    private var continuation: CheckedContinuation<Void, Error>?
+    private let lock = NSLock()
+    private var finished = false
+    private var lastProgressEmit: CFAbsoluteTime = 0
+
+    func download(
+        from url: URL,
+        to destination: URL,
+        onProgress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        self.destinationURL = destination
+        self.onProgress = onProgress
+
+        try await withCheckedThrowingContinuation { cont in
+            lock.lock()
+            self.continuation = cont
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 30
+            cfg.timeoutIntervalForResource = 600
+            let sess = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+            self.session = sess
+            var req = URLRequest(url: url)
+            req.setValue("MO-Clean-Updater", forHTTPHeaderField: "User-Agent")
+            let dlTask = sess.downloadTask(with: req)
+            self.task = dlTask
+            lock.unlock()
+            dlTask.resume()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        let t = task
+        let s = session
+        lock.unlock()
+        t?.cancel()
+        s?.invalidateAndCancel()
+        finish(with: .failure(CancellationError()))
+    }
+
+    private func finish(with result: Result<Void, Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let cont = continuation
+        continuation = nil
+        let sess = session
+        session = nil
+        task = nil
+        lock.unlock()
+
+        sess?.finishTasksAndInvalidate()
+        cont?.resume(with: result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastProgressEmit >= 0.08 || totalBytesWritten == totalBytesExpectedToWrite {
+            lastProgressEmit = now
+            onProgress?(totalBytesWritten, totalBytesExpectedToWrite)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            finish(with: .failure(UpdaterError.httpError(http.statusCode)))
+            return
+        }
+        guard let dest = destinationURL else {
+            finish(with: .failure(UpdaterError.downloadFailed))
+            return
+        }
+        do {
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: location, to: dest)
+            finish(with: .success(()))
+        } catch {
+            finish(with: .failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            let nsErr = error as NSError
+            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                finish(with: .failure(CancellationError()))
+            } else {
+                finish(with: .failure(error))
+            }
+        }
+    }
+}
+
+private enum UpdaterError: LocalizedError, Sendable {
+    case rateLimited
+    case httpError(Int)
+    case malformedResponse
+    case noDMGAssetFound
+    case downloadFailed
+    case checksumMismatch
+    case mountFailed
+    case appMissingInDMG
+    case signatureRejected
+    case stageCopyFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .rateLimited:
+            return "GitHub API rate limit reached (HTTP 403). Please try again later or open GitHub Releases directly."
+        case .httpError(let code):
+            return "Server returned HTTP \(code)."
+        case .malformedResponse:
+            return "Unexpected response format from GitHub Releases API."
+        case .noDMGAssetFound:
+            return "No macOS .dmg package found in the latest GitHub Release."
+        case .downloadFailed:
+            return "Failed to save downloaded update package."
+        case .checksumMismatch:
+            return "Security check failed: downloaded DMG SHA-256 digest does not match GitHub Release."
+        case .mountFailed:
+            return "Unable to mount the downloaded DMG image."
+        case .appMissingInDMG:
+            return "MO.app was not found inside the downloaded DMG."
+        case .signatureRejected:
+            return "Security check failed: update bundle did not pass Apple Developer ID (PQU5QBQ649) verification."
+        case .stageCopyFailed:
+            return "Failed to stage the verified MO.app update bundle."
+        }
+    }
+}
