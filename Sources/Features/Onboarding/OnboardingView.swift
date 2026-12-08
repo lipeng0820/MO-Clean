@@ -1174,7 +1174,7 @@ private struct OnboardingFeedbackBubble: View {
         components.path = "lipeng0820@gmail.com"
         let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
         let body = l10n.t(
-            "你好，我在使用 MO-Clean（摸可零）v\(appVersion) 时想反馈以下问题或建议：\n\n• macOS 版本：\(osVersion)\n• 具体描述：\n",
+            "你好，我在使用 MO-Clean（摩可灵）v\(appVersion) 时想反馈以下问题或建议：\n\n• macOS 版本：\(osVersion)\n• 具体描述：\n",
             "Hi! Feedback for MO-Clean v\(appVersion):\n\n• macOS: \(osVersion)\n• Details:\n"
         )
         components.queryItems = [

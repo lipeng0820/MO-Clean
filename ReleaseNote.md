@@ -1,6 +1,6 @@
 <!--
 ================================================================================
-MO-Clean（摸可零）版本更新日志与版本号判定规范（ReleaseNote & SemVer Protocol）
+MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote & SemVer Protocol）
 --------------------------------------------------------------------------------
 一、版本号递增判定规则（严格遵循 Semantic Versioning 2.0.0：MAJOR.MINOR.PATCH）
 每次准备发版时，AI 助手须对照以下规则自动评估变更级别并向作者推荐下一版本号，
@@ -37,16 +37,16 @@ MO-Clean（摸可零）版本更新日志与版本号判定规范（ReleaseNote 
 ================================================================================
 -->
 
-# Release Notes — MO-Clean（摸可零）
+# Release Notes — MO-Clean（摩可灵）
 
-> 本文件记录 **MO-Clean（摸可零）** 各正式版本的完整更新说明，随后续迭代持续同步维护。
+> 本文件记录 **MO-Clean（摩可灵）** 各正式版本的完整更新说明，随后续迭代持续同步维护。
 
 ---
 
 ## v1.0.0 — 2026-12-08（首个正式版 / Initial Public Release）
 
-> **摸清根因 · 可逆清理 · 零焦虑**  
-> **MO-Clean（摸可零）** 首个正式发行版，专为 macOS 15+（Apple Silicon）打造的原生 Swift 6 / SwiftUI 系统取证体检与安全清理管家。
+> **系统故障 AI 定位 · AI 深度诊断 · AI 安全修复 · 本地磁盘可视化清理**  
+> **MO-Clean（摩可灵）** 首个正式发行版，专为 macOS 15+（Apple Silicon）打造的原生 Swift 6 / SwiftUI 系统故障 AI 诊断修复与本地磁盘清理管家。
 
 ### ✨ 新增功能 (Added)
 
@@ -90,7 +90,7 @@ MO-Clean（摸可零）版本更新日志与版本号判定规范（ReleaseNote 
 - **安装方式**：下载 `MO-Clean-1.0.0-arm64.dmg`，双击打开并将 `MO.app` 拖入 `Applications` 文件夹即可使用（双击安装包内网页版 `ReleaseNote.html` 可查看完整更新日志）。
 - **可选依赖**：如需读取 SSD 底层 SMART 写入量与健康度，可在 App 内「依赖与插件」一键安装 `smartmontools`。
 - **安装包校验（SHA-256）**：
-  - `MO-Clean-1.0.0-arm64.dmg`：`f4fdd90f6d141ab42909c668a050e5c2360515d089c6eedf41434622256c2609`
+  - `MO-Clean-1.0.0-arm64.dmg`：`84c31c57557a24ef4a758a28de62cdbe9d5c933ebd69691c3b44a446c4af122c`
 
 ---
 

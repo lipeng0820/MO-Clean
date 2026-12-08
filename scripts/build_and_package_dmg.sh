@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# MO-Clean（摸可零）Release Build, Apple Code Signing, Notarization & Styled DMG
+# MO-Clean（摩可灵）Release Build, Apple Code Signing, Notarization & Styled DMG
 # ==============================================================================
 # Features:
 #   - Compiles Release MO.app (arm64) with Developer ID + Hardened Runtime

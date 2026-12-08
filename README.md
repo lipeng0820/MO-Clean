@@ -1,15 +1,18 @@
 <div align="center">
 
-# MO-Clean（摸可零）
+# MO-Clean（摩可灵）
 
-**摸清根因 · 可逆清理 · 零焦虑**  
-**Calm Forensic System Diagnostics, Visual Space Lens & Safe Remediation for macOS**
+**原生 macOS 系统故障 AI 定位 · AI 深度诊断 · AI 安全修复 · 本地磁盘可视化清理工具**  
+**AI-Powered macOS Fault Localization, Deep System Diagnostics, Safe Remediation & Visual Local Disk Cleaner**
 
-[![macOS](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-0071E3?logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
-[![SwiftUI](https://img.shields.io/badge/UI-SwiftUI%20Liquid%20Glass-15295B)](https://developer.apple.com/xcode/swiftui/)
-[![Architecture](https://img.shields.io/badge/Arch-Apple%20Silicon%20(arm64)-10B981)](#系统要求)
+[![macOS](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-0071E3?logo=apple&logoColor=white)](#系统要求)
+[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%20%7C%20M2%20%7C%20M3%20%7C%20M4-10B981)](#系统要求)
+[![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
+[![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
+[![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
 [![Release](https://img.shields.io/badge/Release-v1.0.0-2E6BFF)](./ReleaseNote.md)
+
+[核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
 
 *Powered by [EZmodel](https://ezmodel.cloud)*
 
@@ -17,144 +20,224 @@
 
 ---
 
-## 为什么做 MO-Clean（摸可零）？
+## 简介：什么是 MO-Clean（摩可灵）？
 
-大多数 macOS 清理工具要么靠夸张的红字警告制造焦虑，要么在你不了解文件归属的情况下“一键盲删”，轻则破坏开发环境与登录态，重则误删不可恢复的数据。
+**MO-Clean（摩可灵）** 是一款专为 **macOS 15+（Apple Silicon M1 / M2 / M3 / M4）** 打造的开源原生 Swift 6 / SwiftUI 系统运维与清理应用，聚焦解决 Mac 用户最棘手的四大痛点：**系统故障 AI 定位、后台异常与卡顿 AI 深度诊断、防误删可逆 AI 修复、以及本地磁盘空间可视化清理**。
 
-**MO-Clean（摸可零）** 遵循 **「反焦虑原则」** —— 不追求强迫症式地刷满 5.0★，而是帮你：
-
-1. **摸清根因**：用严格只读、防卡死的边界取证探测，揪出真正拖慢系统或损耗 SSD 寿命的后台异常写盘、日志风暴与无主缓存；
-2. **可逆清理**：文件清理默认移入 macOS 系统回收站并支持一键还原至原路径，深度清理配备五道防误删阀门、备份保险箱与实时可中断终端；
-3. **零焦虑体验**：原生 Swift 6 / SwiftUI 打造，结合可插拔的本地/云端 AI 脱敏审校，让每一项操作都透明、克制、可控。
+与依赖夸张红字制造焦虑或“一键盲删”破坏环境的传统 macOS 清理软件不同，**MO-Clean（摩可灵）** 采用 **100% 只读边界取证探测 + 本地脱敏 AI 推理审校 + 五道防误删护栏 + 回收站/保险箱双重可逆回滚**，让每一次系统排障和磁盘瘦身都做到**查得清根因、看得懂风险、删得放心、随时可回退**。
 
 ---
 
-## 核心功能一览
+## 系统故障 AI 定位、诊断与修复闭环
 
-| 模块 | 能力说明 |
+当你的 Mac 出现 **「系统数据」莫名暴涨几十 GB、发热掉电、莫名卡顿、SSD 写入量异常飙升或后台进程反复崩溃** 时，MO-Clean（摩可灵）通过三段式 AI 协同闭环精准破局：
+
+```text
+[1. 60秒只读取证采样] ──▶ [2. 本地脱敏 AI 深度诊断] ──▶ [3. 五道护栏 + 可逆安全修复]
+   定位异常写盘/日志风暴        跨指标关联根因 & 风险研判       问问 AI 能不能删 · 逐项鉴权 · 一键回滚
+```
+
+### 1. 系统故障 AI 定位（Fault Localization & Forensic Telemetry）
+- **后台异常写盘与 SSD 寿命取证**：自动解析 macOS `/Library/Logs/DiagnosticReports` 中的 `Powerstats`，对同一进程的多段写盘记录自动合并累加，采用精确十进制 GB 口径展示 **近 7 天每日 24 小时 SSD 异常写盘 Top 排行**；配合 `smartctl` 读取 NVMe 磨损百分比、温度、累计写入量（TBW）与异常断电计数。
+- **日志风暴与进程失控捕获**：严格只读采样 `/var/db/diagnostics` 统计、`logd` 隔离告警、实时 4 秒有界 `log stream` 速率与 PID `fork` 速率，快速定位空转耗电或疯狂刷日志的故障进程。
+- **「系统数据」与常驻服务透视**：精准区分 APFS 真实数据、可清除空间、本地 Time Machine 快照（标注超 48 小时滞留快照）以及 `LaunchAgents / LaunchDaemons` 中的失效或高频重启服务。
+
+### 2. AI 深度诊断（Pluggable AI Deep Diagnostics）
+- **跨指标隐藏根因关联**：将只读采集的脱敏系统快照交由大模型进行深度因果推理，识别静态规则难以察觉的联动故障（例如“远控客户端守护进程异常重启 → 引发 `logd` 写盘风暴 → 导致 APFS 快照膨胀与 SSD 磨损加速”），并明确区分**真正影响体验的问题**与**完全不必折腾的正常常驻工具**。
+- **多模型平台与离线本地 AI 全兼容**：原生支持 **Google Gemini（推荐 `Gemini 4 Neon` + `Extra High` 推理强度）**、**OpenAI**、**uToken.me**、**自定义 OpenAI 兼容端点** 以及完全断网可用的 **本地 Ollama**；切换提供商自动同步标准 API Base URL，支持在线拉取 Model List、一键测试连通性（带呼吸灯引导）与基于当前体检快照的连续上下文追问。
+
+### 3. AI 辅助安全修复（AI-Guided Safe Remediation）
+- **逐项「问问 AI 能不能删」**：在「安全干预工作台」中，面对任何未知的缓存目录、数据库、崩溃进程或启动项，都可一键让 AI 用通俗语言解释“它是什么、删了会不会丢数据或破坏环境、建议清理还是保留”；研判结果自动本地持久化，后续可按需点击「再问 AI 能不能删」刷新。
+- **五道本地防误删护栏**：自动跨卷核验 `/Applications`、`~/Applications` 与 `/Volumes/*` 已安装软件、检测活跃进程、隔离 `User / Projects / userdata / rules / mcp` 等用户资产、优先采用 `npm / uv / brew` 官方清理指令，并对停用的系统配置文件自动归档至**回滚保险箱**。
+- **逐项本机密码核验 + 可中断实时终端**：每执行一项修复前均重新校验本机 Mac 登录密码，在内置 PTY 终端中实时流式输出命令进度，任意时刻可一键 `Ctrl-C` 立刻打断；修复完成后自动复验并生成清理前后对比报告，支持一键瘦身 APFS 本地快照与配置一键还原。
+
+---
+
+## 本地磁盘可视化清理（Space Lens）
+
+针对大文件定位慢、目录层级深、怕误删系统文件的痛点，MO-Clean（摩可灵）内置原生高性能 **Space Lens 文件清理模块**：
+
+- **双视图逐层空间透视**：同步提供 **Sunburst 环形占比图** 与 **Treemap 矩形树图**，直观呈现真实 APFS 物理占用；点击区块逐层下钻，搭配面包屑导航、关键词筛选与按大小/名称/修改时间排序。
+- **真线程级「暂停 / 恢复 / 瞬时中止」**：采用基于 `NSCondition` 的底层线程挂起控制，点击 **暂停扫描** 后后台线程立即释放 CPU 与 SSD 读写（零空转），随时原地继续扫描或毫秒级彻底中止。
+- **灵活多选与 100% 可逆回收**：支持单选、全选、反选与一键清空，自动锁定 `/System`、`~/Library/Keychains`、`Mail`、`Messages` 等敏感系统路径防止误删；所有删除操作均安全移入 **macOS 系统回收站**（绝不静默粉碎），并持久化记录删除历史，随时支持**一键还原至原路径**。
+
+---
+
+## 为什么选择 MO-Clean（摩可灵）？
+
+| 对比维度 | **MO-Clean（摩可灵）** | 传统商业 macOS 清理工具（如 CleanMyMac / DaisyDisk 等） |
+| :--- | :--- | :--- |
+| **系统故障 AI 定位与诊断** | **支持**：跨日志、异常写盘、SMART、APFS 快照做 AI 根因关联诊断与上下文追问 | 仅提供静态规则扫描或磁盘占比视图，缺乏故障根因分析 |
+| **防误删 AI 审校** | **支持**：逐项「问问 AI 能不能删」+ 五道防误删护栏 + 备份保险箱一键回滚 | 多为黑盒勾选“一键清理”，用户难以判断未知文件归属 |
+| **本地磁盘可视化清理** | **支持**：Sunburst + Treemap 双视图、真线程级暂停/续扫、移入回收站并支持一键原路径还原 | 多数仅单一视图，且常缺少内置原路径一键还原记录 |
+| **系统隐私与密钥体验** | **零启动弹窗**：AES-256-GCM 本地加密保险箱 + AI 请求前 PII 强制脱敏预览 + 支持本地离线 Ollama | 部分工具常驻后台守护进程或上传匿名遥测统计 |
+| **系统权限引导** | **统一收口 + 拖拽授权**：应用内直接拖拽 `MO.app` 图标至系统设置列表，覆盖 4 项 TCC 权限 | 往往需要用户手动在 Finder 中层层查找应用路径 |
+| **分发与更新机制** | **开源免费 · Apple 官方公证** · 内置 GitHub Releases 验签无感热更新 | 付费订阅制，代码闭源 |
+
+---
+
+## 全模块功能一览
+
+| 功能板块 | 核心能力 |
 | :--- | :--- |
-| **首次引导与授权** | 全屏品牌开场动画 + 统一系统隐私授权中心（内置可拖拽 `MO.app` 图标直拖系统设置，收口完全磁盘访问 / App 管理 / 文件与文件夹 / 自动化 4 项授权）+ 可沿 Y 轴自由拖动的 MO 反馈气泡。 |
-| **依赖与插件中心** | 集中管理 `Homebrew`、`smartmontools`、`ollama` 等外部运行依赖，支持完整性检查、缺失一键补全、单更 / 全更、卸载与实时终端日志（全部就绪时零冗余提示）。 |
-| **体检总览 & 5 星评分** | 5 维度反焦虑健康指数（`1.0–5.0 ★`）与体验差距分析，支持按个人工作流偏好（开发/设计/办公等）抑制误报。 |
-| **分板块深度体检单** | 覆盖 **硬件与 SSD SMART**、**近 7 天 24h 异常写盘取证（多段进程自动合并）**、**常驻后台服务**、**系统基线压力** 与 **残留垃圾** 五大板块，100% 只读防卡死。 |
-| **可视化文件清理（Space Lens）** | **Sunburst 环形图** + **Treemap 矩形树图** 逐层钻取磁盘占用；支持全选 / 单选 / 反选、**真线程级暂停 / 恢复 / 瞬时中止**、安全移入系统回收站与持久化一键原路径还原。 |
-| **AI 辅助诊断** | 支持 **Google Gemini**、**OpenAI**、**uToken.me**、**自定义 OpenAI 兼容端点** 及 **本地 Ollama**；切换自动同步 Base URL，支持 `Extra High` 推理强度、在线拉取模型列表、脱敏载荷预览与持久化「问问 AI / 再问 AI 能不能删」。 |
-| **安全干预工作台** | 五道防误删护栏（跨卷在位核验、进程检测、用户资产隔离、官方清理命令、备份归档）+ 逐项独立 Mac 密码验证 + 可随时 `Ctrl-C` 中断的 PTY 实时执行台。 |
-| **执行报告与回滚** | 清理前后系统指标对比（释放空间、异常写盘改善等）与备份保险箱一键恢复。 |
-| **应用内在线热更新** | 直连 GitHub Releases API，下载新版 `.dmg` 后强制校验 SHA-256 与 Apple Developer ID（`PQU5QBQ649`）签名，一键无缝替换重启（无需手动拖 DMG），支持只读路径自动兜底。 |
-| **8 国语言实时切换** | 内置简体中文、English、日本語、Français、Русский、Español、Deutsch、한국어 及跟随系统自动适配。 |
+| **首次引导与授权** | 全屏品牌开场动画 + 统一系统隐私授权中心（可拖拽 `MO.app` 图标直拖系统设置，集中管理完全磁盘访问 / App 管理 / 文件与文件夹 / 自动化 4 项授权）+ 仅沿 Y 轴可拖动防遮挡的 MO 反馈气泡（X + 邮件）。 |
+| **依赖与插件** | 独立管理 `Homebrew`、`smartmontools`、`ollama` 的完整性检测、一键安装、单更/全更与卸载；全部就绪时零冗余徽标。 |
+| **体检总览** | 反焦虑 5 维度五星体验指数（`1.0–5.0 ★`）与体验差距解读，支持按开发/设计/常驻服务器等个人习惯抑制焦虑提示。 |
+| **分板块体检清单** | 硬件与 SSD SMART、存储与 APFS 快照、日志风暴与近 7 天 24h 异常写盘、夜间唤醒与 Launchd 常驻、无主僵尸缓存五大临床视图。 |
+| **文件清理** | Space Lens（Sunburst + Treemap）本地磁盘扫描、真暂停/续扫、批量选删移入回收站、持久化一键还原原路径。 |
+| **AI 辅助诊断** | 多模型接入（Gemini / OpenAI / uToken.me / Custom / Ollama）、`Extra High` 推理、脱敏载荷全文预览、深层诊断报告与实时对话追问。 |
+| **安全干预工作台** | 五道防误删护栏、逐项「问问 AI 能不能删」、逐项本机密码验证、可随时中断的 PTY 实时控制台。 |
+| **执行报告与回滚** | 清理前后系统指标量化对比、APFS 快照一键瘦身、备份保险箱一键恢复、Markdown 报告导出。 |
+
+---
+
+## 8 国语言与优雅交互
+
+- **8 国语言实时热切换**：支持 **简体中文、English、日本語、Français、Русский、Español、Deutsch、한국어** 以及 **Auto（自动跟随系统语言）**，AI 诊断回复亦自动适配所选语种。
+- **原生 Liquid Glass 丝滑体验**：纯 Swift 6 / SwiftUI 打造，GPU 驱动零卡顿折叠侧边栏，完美适配深色与浅色模式。
 
 ---
 
 ## 安全与隐私架构
 
-- **100% 只读体检**：系统扫描与文件占用分析阶段绝不修改或删除任何文件；后台扫描支持 `NSCondition` 线程级挂起，暂停后 CPU 与 SSD I/O 即刻归零。
-- **零启动弹窗加密存储**：API Key 默认保存在应用私有的 **AES-256-GCM 本地加密保险箱**（`~/Library/Application Support/MO/.api_keys.vault`，`0600` 权限，密钥绑定本机 `IOPlatformUUID`），启动与切换页面绝不触发 macOS 钥匙串弹窗；仅在用户主动点击 **「保存密钥」** 时按需同步至系统钥匙串。
-- **AI 请求前强制脱敏**：`PrivacyRedactor` 在数据离开本机前自动替换本机用户名、主机名、敏感目录路径及自定义关键词，并提供完整的脱敏 JSON 预览窗口。
-- **零第三方追踪**：无遥测统计、无后台静默上传、无捆绑守护进程。
+- **100% 只读体检阶段**：系统诊断与空间扫描全程只读，绝不静默改动或删除任何文件；后台磁盘扫描支持 `NSCondition` 线程级挂起，暂停后零 CPU 与零 SSD 消耗。
+- **启动零钥匙串弹窗**：API Key 默认加密存储于应用私有 **AES-256-GCM 本地保险箱**（`~/Library/Application Support/MO/.api_keys.vault`，`0600` 权限，密钥派生绑定本机 `IOPlatformUUID`），启动与切换页面绝不弹出系统钥匙串授权；仅在用户主动点击 **「保存密钥」** 时按需同步至 macOS 钥匙串。
+- **发送前强制脱敏预览**：`PrivacyRedactor` 自动替换用户名、主机名、IP、邮箱与自定义敏感关键词，并在发送至任何云端大模型前提供完整脱敏 JSON 预览窗口；也可切换 **本地 Ollama** 实现 100% 离线诊断。
+- **Apple 官方公证与热更新强验签**：正式发行包使用 Apple `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 官方公证与离线装订；应用内热更新前强制核验 **SHA-256 + Developer ID 签名**，杜绝中间人篡改。
 
 ---
 
 ## 系统要求
 
 - **操作系统**：macOS 15.0 (Sequoia) 及以上
-- **处理器架构**：Apple Silicon (`arm64`)
-- **可选依赖**（均可在 App 内「依赖与插件」一键安装/管理）：
-  - `Homebrew`（插件包管理）
-  - `smartmontools`（读取 NVMe / SSD 底层 SMART 写入量与健康寿命）
-  - `ollama`（完全离线的本地 AI 诊断推理）
+- **芯片架构**：Apple Silicon（M1 / M2 / M3 / M4，`arm64`）
+- **可选扩展插件**（均可在 App 内「依赖与插件」一键安装与更新）：
+  - `Homebrew`：外部插件包管理器
+  - `smartmontools`：读取 NVMe SSD 底层 SMART 磨损度、温度与 TBW 写入量
+  - `ollama`：本地离线大模型推理引擎
 
 ---
 
-## 安装与使用
+## 安装与热更新
 
-### 方式一：直接下载安装包（推荐）
+### 方式一：下载官方公证 DMG（推荐）
 
-1. 前往本仓库的 [Releases](../../releases) 页面，下载最新版的 **`MO-Clean-1.0.0-arm64.dmg`**。
-2. 双击打开 `.dmg`，将 **`MO.app`** 拖入 **`Applications`** 文件夹。
-3. 首次启动后可按「首次引导」授予完全磁盘访问权限（可选，用于读取系统诊断日志与 Time Machine 状态）。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.0.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
+2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
+3. 后续有新版本发布时，点击左下角 **`MO v1.0.0`** 或菜单栏 **`MO → 检查更新…`**，即可在应用内一键下载、验签并自动热更新重启，无需再次手动拖放 DMG。
 
 ### 方式二：从源码编译
 
-环境要求：Xcode 16+（支持 Swift 6 与 macOS 15+ SDK）。
+环境要求：Xcode 16+（Swift 6 + macOS 15+ SDK）。
 
 ```bash
 git clone https://github.com/lipeng0820/MO-Clean.git
 cd MO-Clean
 
-# 命令行编译 Release 版本
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project MO.xcodeproj -scheme MO -configuration Release -arch arm64 \
   -derivedDataPath ./build build
 ```
 
-编译产物位于：`./build/Build/Products/Release/MO.app`。
+### 正式签名、公证与精装 DMG 打包
 
-### 签名、公证与打包 DMG
-
-项目内置了一键构建、Apple Developer 签名、公证与 DMG 打包脚本 [`scripts/build_and_package_dmg.sh`](./scripts/build_and_package_dmg.sh)：
+项目内置一键编译、Apple Developer ID 签名、Retina 背景渲染、Markdown→HTML 更新日志生成、Apple 公证装订与 DMG 打包脚本 [`scripts/build_and_package_dmg.sh`](./scripts/build_and_package_dmg.sh)：
 
 ```bash
-# 自动检测本机 Developer ID Application 证书并打包签名 DMG（产物输出至 ./dist/）
-./scripts/build_and_package_dmg.sh
-
-# 指定签名证书与公证 Profile（可选）
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
-NOTARY_PROFILE="MO-Notary" \
-  ./scripts/build_and_package_dmg.sh
+NOTARY_PROFILE="MO-Notary" ./scripts/build_and_package_dmg.sh
 ```
 
 ---
 
-## 项目结构
+## 项目架构
 
 ```text
 MO-Clean/
-├── MO.xcodeproj/                    # Xcode 工程配置
+├── MO.xcodeproj/                      # Xcode 工程配置
 ├── Resources/
-│   ├── Assets.xcassets/             # 应用图标与 EZmodel 矢量品牌资源
-│   ├── Media/MO_Intro_10s.mp4       # 全屏品牌开场视频
-│   ├── Info.plist                   # 应用元数据与版本号 (CFBundleShortVersionString)
-│   └── MO.entitlements              # 非沙盒系统诊断权限声明
+│   ├── Assets.xcassets/               # 应用图标与 EZmodel 横版矢量品牌资源
+│   ├── DMG/dmg_background_source.png  # 精装 DMG Retina 背景原图
+│   ├── Media/MO_Intro_10s.mp4         # 全屏品牌开场视频
+│   ├── Info.plist                     # 元数据、8 国语言声明与版本号
+│   └── MO.entitlements                # 非沙盒系统只读取证权限声明
 ├── Sources/
-│   ├── App/                         # 应用入口、GPU 侧边栏与全局状态机 (MOApp, MOAppState)
+│   ├── App/                           # 应用入口、GPU 侧边栏、热更新弹窗与全局状态机
 │   ├── Core/
-│   │   ├── AI/                      # 脱敏引擎、多模型客户端与零弹窗本地加密保险箱
-│   │   ├── Dependencies/            # Homebrew / smartmontools / ollama 生命周期管理
-│   │   ├── Models/                  # 体检快照与干预模型
-│   │   ├── Probes/                  # 硬件、日志取证、常驻服务、垃圾检测与空间扫描器
-│   │   ├── Remediation/             # 五道防误删护栏与清理编排引擎
-│   │   ├── SafeRunner/              # 可中断 PTY 执行器与超时防护子进程封装
-│   │   ├── Scoring/                 # 反焦虑 5 星评分引擎
-│   │   ├── Updates/                 # GitHub Releases 验签热更新与 DMG 兜底引擎
-│   │   └── i18n/                    # 8 国语言实时本地化架构
-│   ├── DesignSystem/                # Liquid Glass 玻璃质感组件库
-│   └── Features/                    # 8 大独立业务视图模块
+│   │   ├── AI/                        # 脱敏引擎、多模型客户端与零弹窗 AES-256-GCM 密钥库
+│   │   ├── Dependencies/              # Homebrew / smartmontools / ollama 全生命周期管理
+│   │   ├── Models/                    # 体检快照与干预模型
+│   │   ├── Probes/                    # 硬件 SMART、日志取证、常驻服务、僵尸缓存与空间扫描器
+│   │   ├── Remediation/               # 五道防误删护栏与清理编排引擎
+│   │   ├── SafeRunner/                # 可中断 PTY 执行器与子进程超时/取消防护
+│   │   ├── Scoring/                   # 反焦虑 5 星评分引擎
+│   │   ├── Updates/                   # GitHub Releases 验签无感热更新与 DMG 兜底引擎
+│   │   └── i18n/                      # 8 国语言实时本地化引擎
+│   ├── DesignSystem/                  # Liquid Glass 玻璃质感组件库
+│   └── Features/                      # 8 大独立业务视图模块
 ├── scripts/
-│   └── build_and_package_dmg.sh     # 自动化编译、签名、公证与 DMG 制作脚本
-├── ReleaseNote.md                   # 完整本地版本更新日志（随迭代持续维护）
+│   ├── build_and_package_dmg.sh       # 自动化签名、公证与精装 DMG 打包脚本
+│   ├── render_dmg_background.py       # 多分辨率 Retina DMG 背景合成器
+│   └── render_release_notes_html.py   # Markdown -> Liquid Glass 网页版更新日志生成器
+├── ReleaseNote.md                     # 本地版本更新日志与 SemVer 版本号判定规范
 └── README.md
 ```
 
 ---
 
-## 版本发布记录（Release Notes）
+## 常见问题 FAQ
 
-> 完整历史版本与更新维护规范请查阅本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+<details>
+<summary><strong>Q1：macOS「系统数据」占用几十 GB 甚至上百 GB，MO-Clean（摩可灵）能帮我定位和清理吗？</strong></summary>
 
-### `v1.0.0`（2026-12-08）— 首个正式版
+可以。macOS「系统数据」暴涨通常由 **APFS 本地 Time Machine 快照滞留、后台进程日志风暴（`logd`）、失控的应用历史数据库或大体积残留缓存** 引起。MO-Clean 会先用只读体检精准定位具体元凶，通过 **AI 深度诊断** 给出原因解释，再让你在「安全干预工作台」安全瘦身 APFS 本地快照（绝不触碰外接/NAS 备份）或清理已核验的无主缓存，并用 **Space Lens 文件清理** 逐层可视化排查大文件目录。
+</details>
 
-- **首次引导与统一权限中心**：可拖拽 `MO.app` 图标快速加入系统隐私列表，统一收口完全磁盘访问 / App 管理 / 文件与文件夹 / 自动化 4 项授权；右下角支持 Y 轴限位拖动的官方 MO 图标反馈气泡（X + 邮件）。
-- **核心体检**：防卡死只读全盘体检、反焦虑 5 星评分、近 7 天 24h 异常写盘取证（含同进程多段 `Powerstats` 自动聚合与精确十进制 GB 口径）。
-- **文件清理**：Space Lens 双视图可视化（Sunburst + Treemap）、真线程级「暂停 / 恢复 / 瞬时中止」、安全移入系统回收站与持久化一键原路径还原。
-- **AI 辅助诊断**：接入 Gemini / OpenAI / uToken.me / Custom / Local Ollama，切换自动同步 Base URL，内置脱敏预览、连通性呼吸灯引导、本地 AES-256-GCM 零弹窗密钥存储及持久化「问问 AI / 再问 AI 能不能删」。
-- **安全干预、依赖管理与在线热更新**：五道防误删护栏、逐项密码验证 + PTY 实时中断终端、独立「依赖与插件」中心，以及基于 GitHub Releases + Apple Developer ID 强制验签的应用内无缝热更新。
-- **界面与 8 国语言**：原生 Liquid Glass GPU 丝滑侧边栏、支持中/英/日/法/俄/西/德/韩 8 国语言实时切换、左下角 `MO v1.0.0`（点击检查更新）+ `Powered by EZmodel` 官网联动。
+<details>
+<summary><strong>Q2：使用 AI 定位与诊断时，我的隐私文件或本机信息会被上传到云端吗？</strong></summary>
+
+不会上传任何个人文件内容。MO-Clean 发往 AI 的仅是结构化系统遥测摘要，且发送前强制经过本地 `PrivacyRedactor` 脱敏（自动替换用户名、主机名、敏感路径及你自定义的脱敏词），并支持在界面中逐字预览完整脱敏 JSON。如果你希望 100% 离线，可直接切换 **本地 Ollama** 模型完成全部诊断。
+</details>
+
+<details>
+<summary><strong>Q3：用「文件清理」误删了文件怎么办？可以恢复吗？</strong></summary>
+
+完全可以。MO-Clean 的文件清理**绝不直接物理粉碎文件**，所有选中项均安全移入 macOS 系统回收站，并在应用内持久化记录原路径——随时打开右上角「回收站与还原」即可**一键还原至删除前的原始路径**。系统级配置干预亦会自动归档至「回滚保险箱」。
+</details>
+
+<details>
+<summary><strong>Q4：为什么我在系统设置的「完全磁盘访问权限」里看不到 MO.app？怎么授权最方便？</strong></summary>
+
+这是 macOS TCC 机制的默认行为。在 MO-Clean 的 **「首次引导与授权」** 页面点击「打开设置」后，直接按住页面内的 **MO.app 图标卡片** 拖进系统设置列表并打开开关即可，切回 MO 窗口会自动识别并刷新为「已授权」。
+</details>
+
+<details>
+<summary><strong>Q5：下载后的 DMG 会触发 macOS「无法验证开发者」或「已损坏」弹窗吗？</strong></summary>
+
+不会。官方 GitHub Releases 发布的 `MO-Clean-1.0.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
+</details>
+
+<details>
+<summary><strong>Q6：后续有新版本需要重新去网页下载并手动拖动 DMG 吗？</strong></summary>
+
+不需要。MO-Clean 内置原生 GitHub Releases 热更新引擎：点击左下角版本号或菜单栏「检查更新…」即可应用内下载、强制校验 SHA-256 与 Apple Developer ID 签名并自动热替换重启；仅在运行于只读磁盘等受限目录时才会自动降级打开已验签的精装 DMG。
+</details>
 
 ---
 
-## 致谢
+## 版本发布记录（Release Notes）
 
-<p>
-  Powered by <a href="https://ezmodel.cloud"><strong>EZmodel</strong></a> · 极简 · 极速 · 精准
-</p>
+> 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.0.0`（2026-12-08）— 首个正式版
+
+- **系统故障 AI 定位、诊断与修复闭环**：60 秒防卡死只读取证（硬件 SMART + APFS 快照 + 近 7 天 24h 多段聚合写盘取证 + 日志风暴 + 常驻服务 + 僵尸缓存）、多模型 AI 深度诊断（Gemini / OpenAI / uToken.me / Custom / Ollama，切换自动同步 Base URL）、逐项持久化「问问 AI / 再问 AI 能不能删」、五道防误删护栏与 PTY 实时中断控制台。
+- **本地磁盘可视化清理（Space Lens）**：Sunburst + Treemap 双视图、真线程级暂停/恢复/瞬时中止、移入系统回收站与持久化一键原路径还原。
+- **首次引导与统一授权中心**：内置可拖拽 `MO.app` 图标快速加入系统隐私列表，收口全部 4 项 macOS 隐私权限；右下角可沿 Y 轴限位拖动的官方 MO 图标反馈气泡（X + 邮件自动预填 `【MO问题反馈】`）。
+- **原生应用内热更新与 8 国语言**：GitHub Releases 强制验签无缝热更新、精装 Retina DMG（内置网页版 `ReleaseNote.html` 与 MO 卷标图标）、8 国语言实时切换与 `Powered by EZmodel` 官网联动。
+
+---
+
+## 反馈与致谢
+
+- **问题反馈与交流**：[X (@lipeng0820)](https://x.com/lipeng0820) · [发送反馈邮件（lipeng0820@gmail.com）](mailto:lipeng0820@gmail.com?subject=%E3%80%90MO%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88%E3%80%91) · [GitHub Issues](https://github.com/lipeng0820/MO-Clean/issues)
+- **技术与品牌支持**：Powered by [**EZmodel**](https://ezmodel.cloud) · 极简 · 极速 · 精准

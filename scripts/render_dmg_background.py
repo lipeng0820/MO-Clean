@@ -79,7 +79,7 @@ def render_canvas(source_path: Path, version: str, scale: int = 2) -> Image.Imag
     draw = ImageDraw.Draw(overlay)
 
     # 2. Top brand header pill
-    title_text = f"MO-Clean（摸可零）v{version}"
+    title_text = f"MO-Clean（摩可灵）v{version}"
     title_font = load_font(15 * scale, bold=True)
     tb = draw.textbbox((0, 0), title_text, font=title_font)
     tw, th = tb[2] - tb[0], tb[3] - tb[1]

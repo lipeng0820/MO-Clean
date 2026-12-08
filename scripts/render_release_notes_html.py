@@ -204,7 +204,7 @@ def build_document(md_path: Path, version: str, sha256: str) -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MO-Clean（摸可零）v{html.escape(version)} — 版本更新日志</title>
+  <title>MO-Clean（摩可灵）v{html.escape(version)} — 版本更新日志</title>
   <style>
     :root {{
       --bg-top: #eaf5ff;
@@ -488,8 +488,8 @@ def build_document(md_path: Path, version: str, sha256: str) -> str:
           </svg>
         </div>
         <div>
-          <h1 class="hero-title">MO-Clean（摸可零）版本更新日志</h1>
-          <p class="hero-sub">摸清根因 · 可逆清理 · 零焦虑 — 原生 macOS 宁静取证体检与安全清理管家</p>
+          <h1 class="hero-title">MO-Clean（摩可灵）版本更新日志</h1>
+          <p class="hero-sub">系统故障 AI 定位 · AI 诊断 · AI 修复 · 本地磁盘可视化清理</p>
         </div>
       </div>
       <div class="badges">
@@ -504,7 +504,7 @@ def build_document(md_path: Path, version: str, sha256: str) -> str:
     {sha_block}
 
     <footer>
-      MO-Clean（摸可零）v{html.escape(version)} · Powered by <a href="https://ezmodel.cloud" target="_blank" rel="noopener noreferrer"><strong>EZmodel</strong></a> · 反馈联系：<a href="https://x.com/lipeng0820" target="_blank" rel="noopener noreferrer">@lipeng0820</a> / <a href="mailto:lipeng0820@gmail.com?subject=%E3%80%90MO%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88%E3%80%91">lipeng0820@gmail.com</a>
+      MO-Clean（摩可灵）v{html.escape(version)} · Powered by <a href="https://ezmodel.cloud" target="_blank" rel="noopener noreferrer"><strong>EZmodel</strong></a> · 反馈联系：<a href="https://x.com/lipeng0820" target="_blank" rel="noopener noreferrer">@lipeng0820</a> / <a href="mailto:lipeng0820@gmail.com?subject=%E3%80%90MO%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88%E3%80%91">lipeng0820@gmail.com</a>
     </footer>
   </main>
   <script>
