@@ -106,14 +106,16 @@ public struct FileCleanerView: View {
         ) {
             Button(l10n.t("取消", "Cancel"), role: .cancel) {}
             Button(l10n.t("移入回收站", "Move to Trash"), role: .destructive) {
-                state.moveSelectedFilesToTrash()
+                Task {
+                    await state.moveSelectedFilesToTrash()
+                }
             }
         } message: {
             let count = state.effectiveSelectedDiskNodes.count
             let bytes = formatBytes(state.selectedDiskBytes)
             Text(l10n.t(
-                "即将把 \(count) 个项目（共 \(bytes)）移入 macOS 系统回收站。文件不会被立即永久粉碎，你随时可以在「回收站与还原」中一键恢复至原路径。",
-                "\(count) item(s) (\(bytes)) will be moved to macOS Trash. Files are not permanently erased and can be restored to their original paths anytime."
+                "即将把 \(count) 个项目（共 \(bytes)）移入 macOS 系统回收站。如遇 App Store / 系统安装的应用程序，macOS 可能会弹出 Touch ID 或管理员密码确认。文件不会被永久粉碎，随时可一键还原至原路径。",
+                "\(count) item(s) (\(bytes)) will be moved to macOS Trash. For App Store or admin-installed apps, macOS may prompt for Touch ID or password. Files can be restored anytime."
             ))
         }
         .sheet(isPresented: $showSelectedSheet) {
@@ -123,6 +125,14 @@ public struct FileCleanerView: View {
         }
         .sheet(isPresented: $showTrashRestoreSheet) {
             TrashedRestoreSheet()
+                .environment(state)
+                .environment(l10n)
+        }
+        .sheet(item: Binding(
+            get: { state.trashFailureBatch },
+            set: { state.trashFailureBatch = $0 }
+        )) { batch in
+            TrashFailuresSheet(batch: batch)
                 .environment(state)
                 .environment(l10n)
         }
@@ -268,16 +278,28 @@ public struct FileCleanerView: View {
                 .scrollContentBackground(.hidden)
 
                 if let msg = state.diskStatusMessage {
-                    HStack(spacing: 6) {
-                        Image(systemName: msg.hasPrefix("⚠") ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    let isWarning = msg.hasPrefix("⚠")
+                    HStack(spacing: 8) {
+                        Image(systemName: isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                             .font(.caption)
-                            .foregroundStyle(msg.hasPrefix("⚠") ? MOTheme.amber : MOTheme.emerald)
+                            .foregroundStyle(isWarning ? MOTheme.amber : MOTheme.emerald)
                         Text(msg)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .font(.caption.weight(isWarning ? .medium : .regular))
+                            .foregroundStyle(isWarning ? .primary : .secondary)
+                            .lineLimit(2)
                         Spacer()
                     }
+                    .padding(.horizontal, isWarning ? 10 : 0)
+                    .padding(.vertical, isWarning ? 6 : 0)
+                    .background(
+                        isWarning
+                            ? RoundedRectangle(cornerRadius: 8, style: .continuous).fill(MOTheme.amber.opacity(0.11))
+                            : RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(isWarning ? MOTheme.amber.opacity(0.32) : Color.clear, lineWidth: 0.8)
+                    )
                 }
             }
         }
@@ -860,16 +882,22 @@ public struct FileCleanerView: View {
                 showConfirmTrashAlert = true
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "trash.fill")
-                    Text(selectedNodes.isEmpty
-                         ? l10n.t("移入系统回收站", "Move to Trash")
-                         : l10n.t("移入回收站 (\(formatBytes(totalSelected)))", "Move to Trash (\(formatBytes(totalSelected)))"))
+                    if state.isMovingToTrash {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(l10n.t("正在移入回收站…", "Moving to Trash…"))
+                    } else {
+                        Image(systemName: "trash.fill")
+                        Text(selectedNodes.isEmpty
+                             ? l10n.t("移入系统回收站", "Move to Trash")
+                             : l10n.t("移入回收站 (\(formatBytes(totalSelected)))", "Move to Trash (\(formatBytes(totalSelected)))"))
+                    }
                 }
                 .padding(.horizontal, 6)
             }
             .buttonStyle(.borderedProminent)
             .tint(MOTheme.coral)
-            .disabled(selectedNodes.isEmpty)
+            .disabled(selectedNodes.isEmpty || state.isMovingToTrash)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -1361,14 +1389,17 @@ private struct SelectedFilesReviewSheet: View {
                 .buttonStyle(.bordered)
                 Spacer()
                 Button {
-                    state.moveSelectedFilesToTrash()
                     dismiss()
+                    Task {
+                        try? await Task.sleep(nanoseconds: 220_000_000)
+                        await state.moveSelectedFilesToTrash()
+                    }
                 } label: {
                     Label(l10n.t("确认移入系统回收站", "Move All to Trash"), systemImage: "trash.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MOTheme.coral)
-                .disabled(nodes.isEmpty)
+                .disabled(nodes.isEmpty || state.isMovingToTrash)
             }
         }
         .padding(20)
@@ -1500,5 +1531,216 @@ private struct TrashedRestoreSheet: View {
         }
         .padding(20)
         .frame(width: 680, height: 480)
+    }
+}
+
+// MARK: - Actionable Trash Failures & Permission Recovery Sheet
+
+private struct TrashFailuresSheet: View {
+    let batch: TrashFailureBatch
+
+    @Environment(MOAppState.self) private var state
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.dismiss) private var dismiss
+
+    private var runningAppFailures: [TrashFailureItem] {
+        batch.failures.filter { $0.category == .appRunning }
+    }
+
+    private var elevatableFailures: [TrashFailureItem] {
+        batch.failures.filter { $0.category == .needsAppManagement || $0.category == .needsAdminPrivileges || $0.category == .userCancelled }
+    }
+
+    private var needsAppManagementSetting: Bool {
+        batch.failures.contains { $0.category == .needsAppManagement }
+    }
+
+    private var automationWasDenied: Bool {
+        batch.failures.contains { $0.finderAutomationDenied }
+    }
+
+    private func badgeText(for cat: TrashFailureCategory) -> String {
+        switch cat {
+        case .systemProtected:      return l10n.t("系统 SIP 保护", "SIP Protected")
+        case .appRunning:           return l10n.t("应用运行中", "App Running")
+        case .needsAppManagement:   return l10n.t("需「App 管理」权限", "App Management Needed")
+        case .needsAdminPrivileges: return l10n.t("需管理员授权", "Admin Required")
+        case .userCancelled:        return l10n.t("已取消授权", "Cancelled")
+        case .other:                return l10n.t("移入受阻", "Blocked")
+        }
+    }
+
+    private func badgeColor(for cat: TrashFailureCategory) -> Color {
+        switch cat {
+        case .systemProtected:      return MOTheme.coral
+        case .appRunning:           return MOTheme.sky
+        case .needsAppManagement:   return MOTheme.amber
+        case .needsAdminPrivileges: return MOTheme.amber
+        case .userCancelled:        return .secondary
+        case .other:                return MOTheme.coral
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(MOTheme.amber.opacity(0.16))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(MOTheme.amber)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(l10n.t("部分项目未能直接移入回收站", "Some Items Could Not Be Moved to Trash"))
+                        .font(.headline)
+                    if batch.succeededCount > 0 {
+                        Text(l10n.t(
+                            "已成功移入 \(batch.succeededCount) 项（\(formatBytes(batch.succeededBytes))），以下 \(batch.failures.count) 项需要进一步处理：",
+                            "Moved \(batch.succeededCount) item(s) (\(formatBytes(batch.succeededBytes))). \(batch.failures.count) item(s) need attention:"
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    } else {
+                        Text(l10n.t(
+                            "以下 \(batch.failures.count) 个项目受 macOS 权限或运行状态限制，请查看原因并一键处理：",
+                            "\(batch.failures.count) item(s) were blocked by macOS permissions or active state. Choose an action below:"
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                Button(l10n.t("关闭", "Close")) {
+                    state.trashFailureBatch = nil
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(batch.failures) { item in
+                        HStack(alignment: .top, spacing: 11) {
+                            Image(nsImage: FileIconCache.shared.icon(for: item.node.id, isDirectory: item.node.isDirectory))
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 28, height: 28)
+                                .padding(.top, 2)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text(item.node.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text(badgeText(for: item.category))
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(badgeColor(for: item.category).opacity(0.15), in: Capsule())
+                                        .foregroundStyle(badgeColor(for: item.category))
+                                    Spacer()
+                                    Text(formatBytes(item.node.sizeBytes))
+                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Text(item.node.id)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+
+                                Text(item.message)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Button {
+                                state.revealPathInFinder(item.node.id)
+                            } label: {
+                                Image(systemName: "folder")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help(l10n.t("在访达中定位", "Reveal in Finder"))
+                        }
+                        .padding(11)
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(badgeColor(for: item.category).opacity(0.22), lineWidth: 0.8)
+                        )
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+
+            Divider()
+
+            HStack(spacing: 10) {
+                if needsAppManagementSetting {
+                    Button {
+                        state.openAppManagementSettings()
+                    } label: {
+                        Label(l10n.t("打开「App 管理」设置", "Open App Management"), systemImage: "gearshape.fill")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if automationWasDenied {
+                    Button {
+                        state.openAutomationSettings()
+                    } label: {
+                        Label(l10n.t("打开「自动化」设置", "Open Automation"), systemImage: "applescript")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Spacer()
+
+                if !runningAppFailures.isEmpty {
+                    let targets = runningAppFailures
+                    Button {
+                        state.trashFailureBatch = nil
+                        dismiss()
+                        Task {
+                            try? await Task.sleep(nanoseconds: 220_000_000)
+                            await state.quitRunningAppsAndRetryTrash(items: targets)
+                        }
+                    } label: {
+                        Label(l10n.t("退出应用并移入回收站", "Quit App & Move to Trash"), systemImage: "power")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MOTheme.sky)
+                }
+
+                if !elevatableFailures.isEmpty {
+                    let nodesToElevate = elevatableFailures.map(\.node)
+                    Button {
+                        state.trashFailureBatch = nil
+                        dismiss()
+                        Task {
+                            try? await Task.sleep(nanoseconds: 220_000_000)
+                            await state.retryTrashWithAdminPrivileges(nodes: nodesToElevate)
+                        }
+                    } label: {
+                        Label(l10n.t("使用管理员密码移入废纸篓", "Move to Trash as Admin"), systemImage: "lock.open.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MOTheme.coral)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 640, height: 420)
     }
 }

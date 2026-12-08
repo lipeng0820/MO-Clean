@@ -30,13 +30,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.0.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>MO-Clean（摩可灵）需要与访达（Finder）或终端协作，以便在经过你的确认后安全将应用程序移入废纸篓或执行维护命令。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 MO Mac Health Studio.</string>
 	<key>NSPrincipalClass</key>

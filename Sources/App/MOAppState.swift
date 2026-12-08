@@ -108,6 +108,8 @@ public final class MOAppState {
     public var isDiskScanPaused: Bool = false
     public var diskScanProgress: DiskScanProgress? = nil
     public var diskStatusMessage: String? = nil
+    public var isMovingToTrash: Bool = false
+    public var trashFailureBatch: TrashFailureBatch? = nil
     public var trashedFileRecords: [TrashedFileRecord] = [] {
         didSet { persistTrashedFiles() }
     }
@@ -1157,11 +1159,17 @@ public final class MOAppState {
         selectedFilePaths.removeAll()
     }
 
-    public func moveSelectedFilesToTrash() {
-        let nodes = effectiveSelectedDiskNodes
-        guard !nodes.isEmpty else { return }
-        let result = FileTrashManager.moveToSystemTrash(nodes: nodes)
+    private func snapshotRunningAppBundles() -> [String: RunningAppInfo] {
+        var map: [String: RunningAppInfo] = [:]
+        for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+            guard let bundlePath = app.bundleURL?.standardizedFileURL.path else { continue }
+            let displayName = app.localizedName ?? URL(fileURLWithPath: bundlePath).lastPathComponent
+            map[bundlePath] = RunningAppInfo(pid: app.processIdentifier, name: displayName)
+        }
+        return map
+    }
 
+    private func applyTrashResult(_ result: TrashBatchResult) {
         if !result.trashedRecords.isEmpty {
             trashedFileRecords.insert(contentsOf: result.trashedRecords, at: 0)
             let removedSet = Set(result.trashedRecords.map(\.originalPath))
@@ -1184,57 +1192,157 @@ public final class MOAppState {
         let l10n = LocalizationManager.shared
         let totalMovedBytes = result.trashedRecords.reduce(Int64(0)) { $0 + $1.sizeBytes }
         if result.failures.isEmpty {
+            trashFailureBatch = nil
             diskStatusMessage = l10n.t(
                 "✓ 已安全移入系统回收站 \(result.trashedRecords.count) 项（\(formatBytes(totalMovedBytes))），随时可还原至原路径",
                 "✓ Moved \(result.trashedRecords.count) item(s) (\(formatBytes(totalMovedBytes))) to System Trash — restorable anytime"
             )
         } else {
-            let firstErr = result.failures.first?.reason ?? ""
-            diskStatusMessage = l10n.t(
-                "已移入回收站 \(result.trashedRecords.count) 项，\(result.failures.count) 项受限未移动：\(firstErr)",
-                "Moved \(result.trashedRecords.count) item(s); \(result.failures.count) could not be moved: \(firstErr)"
+            let firstErr = result.failures.first?.message ?? ""
+            if result.trashedRecords.isEmpty {
+                diskStatusMessage = l10n.t(
+                    "⚠ 未能移入回收站（\(result.failures.count) 项受限）：\(firstErr)",
+                    "⚠ Could not move \(result.failures.count) item(s) to Trash: \(firstErr)"
+                )
+            } else {
+                diskStatusMessage = l10n.t(
+                    "⚠ 已移入回收站 \(result.trashedRecords.count) 项，另有 \(result.failures.count) 项未移动：\(firstErr)",
+                    "⚠ Moved \(result.trashedRecords.count) item(s); \(result.failures.count) could not be moved: \(firstErr)"
+                )
+            }
+            trashFailureBatch = TrashFailureBatch(
+                succeededCount: result.trashedRecords.count,
+                succeededBytes: totalMovedBytes,
+                failures: result.failures
             )
         }
     }
 
+    public func moveSelectedFilesToTrash() async {
+        guard !isMovingToTrash else { return }
+        let nodes = effectiveSelectedDiskNodes
+        guard !nodes.isEmpty else { return }
+
+        isMovingToTrash = true
+        let runningApps = snapshotRunningAppBundles()
+        let selfBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
+
+        let result = await Task.detached(priority: .userInitiated) {
+            FileTrashManager.moveToSystemTrash(
+                nodes: nodes,
+                runningApps: runningApps,
+                selfBundlePath: selfBundlePath,
+                allowFinderFallback: true
+            )
+        }.value
+
+        isMovingToTrash = false
+        applyTrashResult(result)
+    }
+
+    public func retryTrashWithAdminPrivileges(nodes: [DiskNode]) async {
+        guard !isMovingToTrash, !nodes.isEmpty else { return }
+        isMovingToTrash = true
+        let result = await Task.detached(priority: .userInitiated) {
+            FileTrashManager.moveToSystemTrashWithAdminPrivileges(nodes: nodes)
+        }.value
+        isMovingToTrash = false
+        applyTrashResult(result)
+    }
+
+    public func quitRunningAppsAndRetryTrash(items: [TrashFailureItem]) async {
+        guard !isMovingToTrash, !items.isEmpty else { return }
+        isMovingToTrash = true
+
+        // Request clean termination of each running app bundle first
+        let targetPaths = Set(items.map { $0.node.url.standardizedFileURL.path })
+        let matchedApps = NSWorkspace.shared.runningApplications.filter { app in
+            guard let bundlePath = app.bundleURL?.standardizedFileURL.path else { return false }
+            return targetPaths.contains(bundlePath) && !app.isTerminated
+        }
+        for app in matchedApps {
+            _ = app.terminate()
+        }
+
+        // Wait up to 2.5 seconds for graceful shutdown
+        for _ in 0..<25 {
+            if matchedApps.allSatisfy({ $0.isTerminated }) { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        let nodes = items.map(\.node)
+        let runningApps = snapshotRunningAppBundles()
+        let selfBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
+
+        let result = await Task.detached(priority: .userInitiated) {
+            FileTrashManager.moveToSystemTrash(
+                nodes: nodes,
+                runningApps: runningApps,
+                selfBundlePath: selfBundlePath,
+                allowFinderFallback: true
+            )
+        }.value
+
+        isMovingToTrash = false
+        applyTrashResult(result)
+    }
+
+    public func revealPathInFinder(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     public func restoreTrashedFile(_ record: TrashedFileRecord) {
         let l10n = LocalizationManager.shared
-        switch FileTrashManager.restoreToOriginalPath(record) {
-        case .success(let restoredPath):
-            trashedFileRecords.removeAll { $0.id == record.id }
-            diskStatusMessage = l10n.t(
-                "✓ 已将「\(record.fileName)」还原至：\(restoredPath)",
-                "✓ Restored \"\(record.fileName)\" to: \(restoredPath)"
-            )
-            // If current scan tree covers this restored path, offer a fast automatic rescan when idle
-            if let root = diskRootNode, restoredPath.hasPrefix(root.id), !isScanningDisk {
-                startDiskScan()
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) {
+                FileTrashManager.restoreToOriginalPath(record)
+            }.value
+            switch outcome {
+            case .success(let restoredPath):
+                self.trashedFileRecords.removeAll { $0.id == record.id }
+                self.diskStatusMessage = l10n.t(
+                    "✓ 已将「\(record.fileName)」还原至：\(restoredPath)",
+                    "✓ Restored \"\(record.fileName)\" to: \(restoredPath)"
+                )
+                if let root = self.diskRootNode, restoredPath.hasPrefix(root.id), !self.isScanningDisk {
+                    self.startDiskScan()
+                }
+            case .failure(let err):
+                self.diskStatusMessage = "⚠ \(err.localizedDescription)"
             }
-        case .failure(let err):
-            diskStatusMessage = "⚠ \(err.localizedDescription)"
         }
     }
 
     public func restoreAllTrashedFiles() {
         let restorable = trashedFileRecords.filter { $0.stillInTrash }
         guard !restorable.isEmpty else { return }
-        var restoredCount = 0
-        var failedCount = 0
-        for rec in restorable {
-            switch FileTrashManager.restoreToOriginalPath(rec) {
-            case .success:
-                trashedFileRecords.removeAll { $0.id == rec.id }
-                restoredCount += 1
-            case .failure:
-                failedCount += 1
-            }
-        }
         let l10n = LocalizationManager.shared
-        diskStatusMessage = failedCount == 0
-            ? l10n.t("✓ 已将 \(restoredCount) 个文件全部还原至原路径", "✓ Restored all \(restoredCount) item(s) to original paths")
-            : l10n.t("已还原 \(restoredCount) 项，\(failedCount) 项未能还原", "Restored \(restoredCount), \(failedCount) failed")
-        if restoredCount > 0 && diskRootNode != nil && !isScanningDisk {
-            startDiskScan()
+        Task {
+            var restoredIDs: [UUID] = []
+            var failedCount = 0
+            for rec in restorable {
+                let outcome = await Task.detached(priority: .userInitiated) {
+                    FileTrashManager.restoreToOriginalPath(rec)
+                }.value
+                switch outcome {
+                case .success:
+                    restoredIDs.append(rec.id)
+                case .failure:
+                    failedCount += 1
+                }
+            }
+            if !restoredIDs.isEmpty {
+                let idSet = Set(restoredIDs)
+                self.trashedFileRecords.removeAll { idSet.contains($0.id) }
+            }
+            let restoredCount = restoredIDs.count
+            self.diskStatusMessage = failedCount == 0
+                ? l10n.t("✓ 已将 \(restoredCount) 个文件全部还原至原路径", "✓ Restored all \(restoredCount) item(s) to original paths")
+                : l10n.t("⚠ 已还原 \(restoredCount) 项，\(failedCount) 项未能还原", "⚠ Restored \(restoredCount), \(failedCount) failed")
+            if restoredCount > 0 && self.diskRootNode != nil && !self.isScanningDisk {
+                self.startDiskScan()
+            }
         }
     }
 

@@ -10,7 +10,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
 [![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
 [![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-2E6BFF)](./ReleaseNote.md)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-2E6BFF)](./ReleaseNote.md)
 
 [核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
 
@@ -122,9 +122,9 @@
 
 ### 方式一：下载官方公证 DMG（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.0.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.0.1-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
 2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
-3. 后续有新版本发布时，点击左下角 **`MO v1.0.0`** 或菜单栏 **`MO → 检查更新…`**，即可在应用内一键下载、验签并自动热更新重启，无需再次手动拖放 DMG。
+3. 后续有新版本发布时，点击左下角 **`MO v1.0.1`** 或菜单栏 **`MO → 检查更新…`**，即可在应用内一键下载、验签并自动热更新重启，无需再次手动拖放 DMG。
 
 ### 方式二：从源码编译
 
@@ -213,7 +213,7 @@ MO-Clean/
 <details>
 <summary><strong>Q5：下载后的 DMG 会触发 macOS「无法验证开发者」或「已损坏」弹窗吗？</strong></summary>
 
-不会。官方 GitHub Releases 发布的 `MO-Clean-1.0.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
+不会。官方 GitHub Releases 发布的 `MO-Clean-1.0.1-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
 </details>
 
 <details>
@@ -227,6 +227,10 @@ MO-Clean/
 ## 版本发布记录（Release Notes）
 
 > 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.0.1`（2026-12-08）
+
+- **修复「应用程序」移入回收站权限拦截与无反馈问题**：为 `FileTrashManager` 接入访达批量安全移入（原生拉起 Touch ID / 管理员密码）与管理员密码兜底通道，支持还原 `root` 属主应用；新增运行中应用 / SIP / 应用本体安全预检、可交互失败恢复弹窗（一键退出应用重试、管理员移入、直达系统「App 管理 / 自动化」设置）及 `MO.entitlements` Apple Events 授权补全。
 
 ### `v1.0.0`（2026-12-08）— 首个正式版
 

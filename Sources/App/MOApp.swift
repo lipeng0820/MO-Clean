@@ -41,7 +41,7 @@ public struct MORootView: View {
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.1"
     }
 
     public var body: some View {

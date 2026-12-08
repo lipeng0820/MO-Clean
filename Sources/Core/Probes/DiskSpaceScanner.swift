@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import AppKit
+import Darwin
 
 // MARK: - File Space Visualization Models
 
@@ -616,29 +618,239 @@ public enum DiskSpaceScanner {
 
 // MARK: - Safe macOS System Trash & Restore-to-Original-Path Manager
 
+public enum TrashFailureCategory: String, Sendable, Equatable {
+    case systemProtected
+    case appRunning
+    case needsAppManagement
+    case needsAdminPrivileges
+    case userCancelled
+    case other
+}
+
+public struct TrashFailureItem: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let node: DiskNode
+    public let category: TrashFailureCategory
+    public let message: String
+    public let underlyingError: String
+    public let runningAppPID: pid_t?
+    public let finderAutomationDenied: Bool
+
+    public init(
+        node: DiskNode,
+        category: TrashFailureCategory,
+        message: String,
+        underlyingError: String = "",
+        runningAppPID: pid_t? = nil,
+        finderAutomationDenied: Bool = false
+    ) {
+        self.id = node.id
+        self.node = node
+        self.category = category
+        self.message = message
+        self.underlyingError = underlyingError
+        self.runningAppPID = runningAppPID
+        self.finderAutomationDenied = finderAutomationDenied
+    }
+}
+
+public struct TrashFailureBatch: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let succeededCount: Int
+    public let succeededBytes: Int64
+    public let failures: [TrashFailureItem]
+}
+
 public struct TrashBatchResult: Sendable {
     public let trashedRecords: [TrashedFileRecord]
-    public let failures: [(path: String, reason: String)]
+    public let failures: [TrashFailureItem]
+}
+
+public struct RunningAppInfo: Sendable {
+    public let pid: pid_t
+    public let name: String
 }
 
 public enum FileTrashManager {
-    /// Moves selected items genuinely into macOS System Trash (`~/.Trash`) via `FileManager.trashItem`,
-    /// recording exact `resultingItemURL` so MO can restore each item back to its original path anytime.
-    public static func moveToSystemTrash(nodes: [DiskNode]) -> TrashBatchResult {
+    private static let sfRestrictedFlag: UInt32 = 0x00080000 // SF_RESTRICTED (SIP)
+
+    public static func isSIPRestricted(path: String) -> Bool {
+        if path == "/System" || path.hasPrefix("/System/") { return true }
+        var st = stat()
+        if Darwin.lstat(path, &st) == 0 {
+            if (st.st_flags & sfRestrictedFlag) != 0 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isRootOwned(path: String) -> Bool {
+        var st = stat()
+        guard Darwin.lstat(path, &st) == 0 else { return false }
+        return st.st_uid == 0
+    }
+
+    private static func isAppBundle(_ node: DiskNode) -> Bool {
+        node.url.pathExtension.lowercased() == "app"
+    }
+
+    private static func isPermissionError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain && (ns.code == NSFileWriteNoPermissionError || ns.code == NSFileReadNoPermissionError || ns.code == 513 || ns.code == 257) {
+            return true
+        }
+        if ns.domain == NSPOSIXErrorDomain && (ns.code == Int(EACCES) || ns.code == Int(EPERM)) {
+            return true
+        }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isPermissionError(underlying)
+        }
+        let desc = ns.localizedDescription.lowercased()
+        return desc.contains("permission") || desc.contains("not permitted") || desc.contains("权限") || desc.contains("不允许")
+    }
+
+    private static func shellSingleQuoted(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func appleScriptQuoted(_ s: String) -> String {
+        let escaped = s
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
+    }
+
+    private static func runOSAScript(script: String, args: [String] = []) -> (exitCode: Int32, stdout: String, stderr: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        var fullArgs = ["-e", script]
+        if !args.isEmpty {
+            fullArgs.append("--")
+            fullArgs.append(contentsOf: args)
+        }
+        proc.arguments = fullArgs
+
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+
+        do {
+            try proc.run()
+            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            let outStr = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (proc.terminationStatus, outStr, errStr)
+        } catch {
+            return (-1, "", error.localizedDescription)
+        }
+    }
+
+    private static func uniqueTrashDestination(for node: DiskNode, trashDir: URL, fm: FileManager) -> URL {
+        let baseURL = trashDir.appendingPathComponent(node.name)
+        if !fm.fileExists(atPath: baseURL.path) {
+            return baseURL
+        }
+        let stem = baseURL.deletingPathExtension().lastPathComponent
+        let ext = baseURL.pathExtension
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH.mm.ss"
+        let stamp = formatter.string(from: Date())
+        var candidate = trashDir.appendingPathComponent(ext.isEmpty ? "\(stem) \(stamp)" : "\(stem) \(stamp).\(ext)")
+        var idx = 2
+        while fm.fileExists(atPath: candidate.path) {
+            let name = ext.isEmpty ? "\(stem) \(stamp) \(idx)" : "\(stem) \(stamp) \(idx).\(ext)"
+            candidate = trashDir.appendingPathComponent(name)
+            idx += 1
+        }
+        return candidate
+    }
+
+    private static func resolveTrashedPath(
+        for node: DiskNode,
+        trashDir: URL,
+        newlyAddedNames: inout Set<String>,
+        fm: FileManager
+    ) -> String {
+        // Exact filename appeared in ~/.Trash
+        if newlyAddedNames.contains(node.name) {
+            newlyAddedNames.remove(node.name)
+            return trashDir.appendingPathComponent(node.name).path
+        }
+        // Finder collision-renamed entry (e.g. "App 23.45.12.app")
+        let stem = node.url.deletingPathExtension().lastPathComponent
+        let ext = node.url.pathExtension
+        if let matched = newlyAddedNames.first(where: { candidate in
+            let candURL = URL(fileURLWithPath: candidate)
+            return candURL.pathExtension.caseInsensitiveCompare(ext) == .orderedSame
+                && candURL.deletingPathExtension().lastPathComponent.hasPrefix(stem)
+        }) {
+            newlyAddedNames.remove(matched)
+            return trashDir.appendingPathComponent(matched).path
+        }
+        let fallback = trashDir.appendingPathComponent(node.name).path
+        if fm.fileExists(atPath: fallback) {
+            return fallback
+        }
+        return fallback
+    }
+
+    /// Moves selected items genuinely into macOS System Trash (`~/.Trash`).
+    /// 1) Pre-checks self-protection, macOS SIP, and currently running `.app` bundles.
+    /// 2) Attempts fast zero-prompt `FileManager.trashItem`.
+    /// 3) Automatically delegates permission-blocked items (e.g. `root`-owned App Store / `.pkg` apps or TCC-protected bundles)
+    ///    to Finder in a single batched AppleEvent so macOS natively prompts Touch ID / Administrator password when needed.
+    public static func moveToSystemTrash(
+        nodes: [DiskNode],
+        runningApps: [String: RunningAppInfo] = [:],
+        selfBundlePath: String = "",
+        allowFinderFallback: Bool = true
+    ) -> TrashBatchResult {
         let fm = FileManager.default
+        let trashDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
         var records: [TrashedFileRecord] = []
-        var failures: [(String, String)] = []
+        var failures: [TrashFailureItem] = []
+        var permissionBlocked: [(node: DiskNode, error: Error)] = []
 
         for node in nodes {
-            if node.isSystemProtected {
-                failures.append((node.id, "受 macOS 系统安全保护，已阻止直接移入回收站"))
+            let stdPath = node.url.standardizedFileURL.path
+
+            if !selfBundlePath.isEmpty && stdPath == selfBundlePath {
+                failures.append(TrashFailureItem(
+                    node: node,
+                    category: .systemProtected,
+                    message: "这是当前正在运行的 MO-Clean 应用本体，已阻止删除自身。"
+                ))
                 continue
             }
+
+            if node.isSystemProtected || isSIPRestricted(path: stdPath) {
+                failures.append(TrashFailureItem(
+                    node: node,
+                    category: .systemProtected,
+                    message: "受 macOS 系统完整性保护（SIP / 系统关键路径）锁定，不允许移入回收站。"
+                ))
+                continue
+            }
+
+            if isAppBundle(node), let running = runningApps[stdPath] {
+                failures.append(TrashFailureItem(
+                    node: node,
+                    category: .appRunning,
+                    message: "「\(running.name)」当前正在运行，请先退出应用后再移入回收站。",
+                    runningAppPID: running.pid
+                ))
+                continue
+            }
+
             var resultingURL: NSURL?
             do {
                 try fm.trashItem(at: node.url, resultingItemURL: &resultingURL)
                 let finalTrashPath = (resultingURL as URL?)?.path
-                    ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/\(node.name)").path
+                    ?? trashDir.appendingPathComponent(node.name).path
                 records.append(TrashedFileRecord(
                     originalPath: node.id,
                     trashedPath: finalTrashPath,
@@ -647,7 +859,175 @@ public enum FileTrashManager {
                     isDirectory: node.isDirectory
                 ))
             } catch {
-                failures.append((node.id, error.localizedDescription))
+                if isPermissionError(error) {
+                    permissionBlocked.append((node, error))
+                } else {
+                    failures.append(TrashFailureItem(
+                        node: node,
+                        category: .other,
+                        message: "未能移入回收站：\(error.localizedDescription)",
+                        underlyingError: error.localizedDescription
+                    ))
+                }
+            }
+        }
+
+        // Batched Finder fallback: handles root-owned App Store / .pkg apps (pops native Touch ID / password)
+        // and bypasses missing TCC App Management blocks cleanly via Apple's Finder.
+        if !permissionBlocked.isEmpty && allowFinderFallback {
+            let beforeNames = Set((try? fm.contentsOfDirectory(atPath: trashDir.path)) ?? [])
+            let finderScript = """
+            on run argv
+                set aliasList to {}
+                repeat with p in argv
+                    set end of aliasList to (POSIX file (contents of p) as alias)
+                end repeat
+                tell application "Finder"
+                    delete aliasList
+                end tell
+            end run
+            """
+            let paths = permissionBlocked.map { $0.node.url.standardizedFileURL.path }
+            let res = runOSAScript(script: finderScript, args: paths)
+
+            let afterNames = Set((try? fm.contentsOfDirectory(atPath: trashDir.path)) ?? [])
+            var newlyAdded = afterNames.subtracting(beforeNames)
+
+            let stderrLower = res.stderr.lowercased()
+            let wasCancelled = res.stderr.contains("-128") || stderrLower.contains("user canceled") || stderrLower.contains("用户已取消")
+            let automationDenied = res.stderr.contains("-1743") || stderrLower.contains("not authorized to send apple events") || stderrLower.contains("无权发送")
+
+            for (node, originalErr) in permissionBlocked {
+                if !fm.fileExists(atPath: node.url.path) {
+                    let trashedPath = resolveTrashedPath(for: node, trashDir: trashDir, newlyAddedNames: &newlyAdded, fm: fm)
+                    records.append(TrashedFileRecord(
+                        originalPath: node.id,
+                        trashedPath: trashedPath,
+                        fileName: node.name,
+                        sizeBytes: node.sizeBytes,
+                        isDirectory: node.isDirectory
+                    ))
+                } else if wasCancelled {
+                    failures.append(TrashFailureItem(
+                        node: node,
+                        category: .userCancelled,
+                        message: "你已取消 macOS 系统授权弹窗，未移动此项目。",
+                        underlyingError: res.stderr
+                    ))
+                } else if automationDenied {
+                    let isApp = isAppBundle(node)
+                    failures.append(TrashFailureItem(
+                        node: node,
+                        category: isApp ? .needsAppManagement : .needsAdminPrivileges,
+                        message: isApp
+                            ? "macOS 拦截了对该应用的移除：请在「系统设置 → 隐私与安全性」授予 MO「App 管理」或「自动化 → 访达」权限，或直接点击下方按钮使用管理员密码移入废纸篓。"
+                            : "macOS 拦截了该项目的移除：未授予「自动化 → 访达」权限，可直接点击下方按钮使用管理员密码移入废纸篓。",
+                        underlyingError: res.stderr.isEmpty ? originalErr.localizedDescription : res.stderr,
+                        finderAutomationDenied: true
+                    ))
+                } else {
+                    let rootOwned = isRootOwned(path: node.url.path)
+                    let isApp = isAppBundle(node)
+                    let cat: TrashFailureCategory = (isApp && !rootOwned) ? .needsAppManagement : .needsAdminPrivileges
+                    let detail = res.stderr.isEmpty ? originalErr.localizedDescription : res.stderr
+                    let msg: String
+                    if rootOwned {
+                        msg = "该应用由系统管理员（root）安装（常见于 App Store / .pkg 安装包），需要通过管理员权限移入废纸篓。"
+                    } else if isApp {
+                        msg = "需要 macOS「App 管理」权限或管理员授权才能移除此应用程序。"
+                    } else {
+                        msg = "当前账户权限不足，需要管理员授权才能移入废纸篓。"
+                    }
+                    failures.append(TrashFailureItem(
+                        node: node,
+                        category: cat,
+                        message: msg,
+                        underlyingError: detail
+                    ))
+                }
+            }
+        } else if !permissionBlocked.isEmpty {
+            for (node, err) in permissionBlocked {
+                let rootOwned = isRootOwned(path: node.url.path)
+                let isApp = isAppBundle(node)
+                failures.append(TrashFailureItem(
+                    node: node,
+                    category: (isApp && !rootOwned) ? .needsAppManagement : .needsAdminPrivileges,
+                    message: rootOwned
+                        ? "该应用属于 root 属主，需要管理员权限才能移入回收站。"
+                        : "权限不足，请在系统设置开启「App 管理」或使用管理员权限移入回收站。",
+                    underlyingError: err.localizedDescription
+                ))
+            }
+        }
+
+        return TrashBatchResult(trashedRecords: records, failures: failures)
+    }
+
+    /// Explicitly moves permission-blocked items into `~/.Trash` via macOS native Administrator Privileges
+    /// dialog (`osascript` SecurityAgent Touch ID / password), preserving full restore capability.
+    public static func moveToSystemTrashWithAdminPrivileges(nodes: [DiskNode]) -> TrashBatchResult {
+        let fm = FileManager.default
+        let trashDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        var records: [TrashedFileRecord] = []
+        var failures: [TrashFailureItem] = []
+
+        var movePlan: [(node: DiskNode, destination: URL)] = []
+        for node in nodes {
+            let stdPath = node.url.standardizedFileURL.path
+            if node.isSystemProtected || isSIPRestricted(path: stdPath) {
+                failures.append(TrashFailureItem(
+                    node: node,
+                    category: .systemProtected,
+                    message: "受 macOS SIP 系统保护，管理员权限亦无法删除。"
+                ))
+                continue
+            }
+            guard fm.fileExists(atPath: stdPath) else { continue }
+            let dst = uniqueTrashDestination(for: node, trashDir: trashDir, fm: fm)
+            movePlan.append((node, dst))
+        }
+
+        guard !movePlan.isEmpty else {
+            return TrashBatchResult(trashedRecords: records, failures: failures)
+        }
+
+        let shellCmds = movePlan.map { pair in
+            "/bin/mv -n -- \(shellSingleQuoted(pair.node.url.standardizedFileURL.path)) \(shellSingleQuoted(pair.destination.path))"
+        }.joined(separator: " && ")
+
+        let adminScript = "do shell script \(appleScriptQuoted(shellCmds)) with administrator privileges"
+        let res = runOSAScript(script: adminScript)
+        let stderrLower = res.stderr.lowercased()
+        let wasCancelled = res.stderr.contains("-128") || stderrLower.contains("user canceled") || stderrLower.contains("用户已取消")
+
+        for pair in movePlan {
+            if !fm.fileExists(atPath: pair.node.url.path) && fm.fileExists(atPath: pair.destination.path) {
+                records.append(TrashedFileRecord(
+                    originalPath: pair.node.id,
+                    trashedPath: pair.destination.path,
+                    fileName: pair.node.name,
+                    sizeBytes: pair.node.sizeBytes,
+                    isDirectory: pair.node.isDirectory
+                ))
+            } else if wasCancelled {
+                failures.append(TrashFailureItem(
+                    node: pair.node,
+                    category: .userCancelled,
+                    message: "你已取消管理员密码授权，未移动此项目。",
+                    underlyingError: res.stderr
+                ))
+            } else {
+                let isApp = isAppBundle(pair.node)
+                let msg = (isApp && (stderrLower.contains("operation not permitted") || stderrLower.contains("不允许")))
+                    ? "macOS「App 管理」安全策略拦截了该操作：请在「系统设置 → 隐私与安全性 → App 管理」中开启 MO 开关后重试，或点右侧按钮在访达中删除。"
+                    : "管理员权限移入失败：\(res.stderr.isEmpty ? "操作未完成" : res.stderr)"
+                failures.append(TrashFailureItem(
+                    node: pair.node,
+                    category: isApp ? .needsAppManagement : .needsAdminPrivileges,
+                    message: msg,
+                    underlyingError: res.stderr
+                ))
             }
         }
 
@@ -655,7 +1035,7 @@ public enum FileTrashManager {
     }
 
     /// Restores a previously trashed item from macOS System Trash directly back to its original path.
-    /// If a newer file now occupies the original path, restores cleanly alongside with a ` (Restored)` suffix.
+    /// Automatically falls back to macOS Administrator Privileges when restoring `root`-owned apps into `/Applications`.
     public static func restoreToOriginalPath(_ record: TrashedFileRecord) -> Result<String, Error> {
         let fm = FileManager.default
         let sourceURL = URL(fileURLWithPath: record.trashedPath)
@@ -691,6 +1071,14 @@ public enum FileTrashManager {
             try fm.moveItem(at: sourceURL, to: destinationURL)
             return .success(destinationURL.path)
         } catch {
+            if isPermissionError(error) {
+                let cmd = "/bin/mkdir -p -- \(shellSingleQuoted(parentURL.path)) && /bin/mv -n -- \(shellSingleQuoted(sourceURL.path)) \(shellSingleQuoted(destinationURL.path))"
+                let script = "do shell script \(appleScriptQuoted(cmd)) with administrator privileges"
+                let res = runOSAScript(script: script)
+                if res.exitCode == 0 && fm.fileExists(atPath: destinationURL.path) {
+                    return .success(destinationURL.path)
+                }
+            }
             return .failure(error)
         }
     }
