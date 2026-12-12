@@ -369,7 +369,7 @@ public actor AntigravityACPClient {
         }
 
         if !isInitialized {
-            let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
+            let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
             let initRes = try await sendRequest(
                 method: "initialize",
                 params: [

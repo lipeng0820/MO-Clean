@@ -54,7 +54,7 @@ public struct MORootView: View {
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
     }
 
     public var body: some View {
@@ -562,6 +562,7 @@ private struct AppUpdateSheet: View {
     private var updater: AppUpdater { state.updater }
 
     private var isBusy: Bool {
+        if updater.isTerminatingForUpdate { return false }
         switch updater.phase {
         case .checking, .downloading, .verifying, .installing: return true
         default: return false

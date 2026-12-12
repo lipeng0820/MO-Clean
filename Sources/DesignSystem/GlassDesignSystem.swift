@@ -1393,6 +1393,7 @@ public struct AntigravityActiveConfigPanel: View {
     @Environment(\.colorScheme) private var scheme
 
     private static let officialURL = URL(string: "https://antigravity.google")!
+    @State private var showCompliancePopover: Bool = false
 
     public init(
         status: AntigravityConnectionStatus,
@@ -1477,6 +1478,7 @@ public struct AntigravityActiveConfigPanel: View {
                         tagPill("calendar", l10n.t("周余量 \(pw)%", "Weekly \(pw)%"), pw <= 25 ? MOTheme.amber : .secondary)
                     }
                     Spacer(minLength: 0)
+                    AntigravityComplianceButton(isPresented: $showCompliancePopover)
                     Text("agy v\(info.serverVersion)")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.tertiary)
@@ -1523,6 +1525,13 @@ public struct AntigravityActiveConfigPanel: View {
                             .fixedSize()
                         }
                     }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    tagPill("checkmark.shield", l10n.t("官方 ACP 协议 · 零接触 OAuth", "Official ACP · Zero OAuth"), MOTheme.emerald)
+                    tagPill("lock.doc", l10n.t("沙箱 + Plan 只读边界", "Sandbox + Plan Read-Only"), MOTheme.sky)
+                    Spacer(minLength: 0)
+                    AntigravityComplianceButton(isPresented: $showCompliancePopover)
                 }
             }
         }
@@ -1666,6 +1675,7 @@ public struct AntigravityQuickConnectCard: View {
     @Environment(LocalizationManager.self) private var l10n
     @Environment(\.colorScheme) private var scheme
     @State private var isCTAEnabledHover: Bool = false
+    @State private var showCompliancePopover: Bool = false
 
     private static let officialURL = URL(string: "https://antigravity.google")!
 
@@ -1783,6 +1793,7 @@ public struct AntigravityQuickConnectCard: View {
                         )
                     }
                     Spacer(minLength: 0)
+                    AntigravityComplianceButton(isPresented: $showCompliancePopover)
                     Text("v\(info.serverVersion)")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.tertiary)
@@ -1946,6 +1957,131 @@ public struct AntigravityQuickConnectCard: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(tint.opacity(0.11), in: Capsule())
+    }
+}
+
+/// Restrained clickable badge opening a Liquid Glass popover with Google's primary official
+/// Antigravity FAQ, ACP integration docs, and Terms of Service links endorsing MO-Clean's usage.
+private struct AntigravityComplianceButton: View {
+    @Binding var isPresented: Bool
+    @Environment(LocalizationManager.self) private var l10n
+    @State private var isHovered: Bool = false
+
+    private static let faqURL = URL(string: "https://antigravity.google/docs/faq")!
+    private static let acpDocsURL = URL(string: "https://antigravity.google/docs/cli/acp")!
+    private static let termsURL = URL(string: "https://antigravity.google/terms")!
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text(l10n.t("Google 官方合规依据", "Google Policy Proof"))
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(MOTheme.sky)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(MOTheme.sky.opacity(isHovered ? 0.19 : 0.11), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(MOTheme.sky.opacity(isHovered ? 0.45 : 0.25), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(MOTheme.emerald)
+                    Text(l10n.t("Google Antigravity 官方合规背书", "Official Google Antigravity Compliance"))
+                        .font(.system(size: 13, weight: .bold))
+                }
+
+                Text(l10n.t(
+                    "Google 官方 FAQ 明确许可：允许第三方界面通过官方 Agent Client Protocol（ACP）驱动本机未经修改的 Antigravity 运行时（agy acp）。登录态、模型推理与配额完全由本机官方运行时独立完成，MO 绝不接触或复用任何 OAuth 令牌。",
+                    "Google's official FAQ explicitly permits wrapping the unmodified Antigravity runtime via the Agent Client Protocol (agy acp). Authentication, inference, and quota remain strictly inside Google's official CLI — MO never accesses OAuth tokens."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    bulletRow(l10n.t("仅启动未修改官方二进制 `agy acp --sandbox`", "Runs unmodified official `agy acp --sandbox` only"))
+                    bulletRow(l10n.t("强制 `plan` 只读模式 + 隔离空目录 + 拒绝非预期写权限", "Forces read-only `plan` mode + empty workspace + denies writes"))
+                    bulletRow(l10n.t("仅限个人本机使用，绝不改装代理或共享账号", "Personal local desktop use only — never a proxy or shared pool"))
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.t("点击核验 Google 一手官方文档：", "Verify via Google Official Sources:"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    officialLinkRow(
+                        title: l10n.t("Google Antigravity 官方 FAQ（第三方与 ACP 政策原文）", "Official FAQ — Third-Party Software & ACP Policy"),
+                        subtitle: "antigravity.google/docs/faq",
+                        url: Self.faqURL
+                    )
+                    officialLinkRow(
+                        title: l10n.t("Google Antigravity 官方 ACP 接入指南（agy acp）", "Official CLI ACP Guide (agy acp)"),
+                        subtitle: "antigravity.google/docs/cli/acp",
+                        url: Self.acpDocsURL
+                    )
+                    officialLinkRow(
+                        title: l10n.t("Google Antigravity 附加服务条款（Terms of Service）", "Antigravity Additional Terms of Service"),
+                        subtitle: "antigravity.google/terms",
+                        url: Self.termsURL
+                    )
+                }
+            }
+            .padding(16)
+            .frame(width: 390)
+        }
+    }
+
+    private func bulletRow(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 10.5))
+                .foregroundStyle(MOTheme.emerald)
+                .padding(.top, 2)
+            Text(text)
+                .font(.caption2)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func officialLinkRow(title: String, subtitle: String, url: URL) -> some View {
+        Button {
+            NSWorkspace.shared.open(url)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(MOTheme.sky)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right.square")
+                    .font(.caption)
+                    .foregroundStyle(MOTheme.sky)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 

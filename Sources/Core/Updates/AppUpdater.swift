@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CryptoKit
+import Darwin
 import Observation
 
 // MARK: - GitHub Release Models
@@ -57,13 +58,14 @@ public final class AppUpdater {
 
     public var phase: AppUpdatePhase = .idle
     public var showUpdateSheet: Bool = false
+    public var isTerminatingForUpdate: Bool = false
     public var availableRelease: GitHubReleaseInfo? = nil
     public var versionsBehindCount: Int = 0
     public var dismissedBubbleVersion: String = ""
     public var isMockOverrideActive: Bool = false
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
     }
 
     public var hasAvailableUpdate: Bool {
@@ -194,7 +196,7 @@ public final class AppUpdater {
             return
         }
 
-        let targetVer = latestVersion ?? (versionsBehind == 1 ? "1.2.1" : (versionsBehind == 2 ? "1.2.2" : "1.3.0"))
+        let targetVer = latestVersion ?? (versionsBehind == 1 ? "1.2.2" : (versionsBehind == 2 ? "1.2.3" : "1.3.0"))
         let mockRelease = GitHubReleaseInfo(
             tagName: "v\(targetVer)",
             version: targetVer,
@@ -310,14 +312,40 @@ public final class AppUpdater {
                         throw UpdaterError.stageCopyFailed
                     }
 
-                    // Launch independent atomic swap & relaunch helper, then exit cleanly
+                    // Flush defaults and tear down any managed child runtimes before swapping
+                    UserDefaults.standard.synchronize()
+                    await AntigravityACPClient.shared.shutdown()
+
+                    // Launch detached atomic swap & relaunch helper
                     try Self.launchSwapAndRelaunchHelper(
                         oldPID: ProcessInfo.processInfo.processIdentifier,
                         stagedApp: stagedAppURL,
                         targetApp: currentAppURL,
                         cleanupDir: tempDir
                     )
-                    try? await Task.sleep(nanoseconds: 250_000_000)
+
+                    // CRITICAL (v1.2.1 fix): Unlock & dismiss modal update sheet BEFORE calling NSApp.terminate(nil).
+                    // In macOS AppKit/SwiftUI, an attached sheet with `.interactiveDismissDisabled(true)` vetoes
+                    // `NSApp.terminate(nil)`, leaving the old MO.app alive alongside the newly launched version.
+                    self.isTerminatingForUpdate = true
+                    self.showUpdateSheet = false
+                    for window in NSApp.windows {
+                        for sheet in window.sheets {
+                            window.endSheet(sheet)
+                            sheet.orderOut(nil)
+                        }
+                    }
+
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+
+                    // Arm deterministic fail-safes in case AppKit still defers termination
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                        Darwin.exit(0)
+                    }
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.5) {
+                        Darwin._exit(0)
+                    }
+
                     NSApp.terminate(nil)
                 } else {
                     // Running from read-only volume / App Translocation / unwritable folder -> open verified DMG cleanly
@@ -674,46 +702,79 @@ public final class AppUpdater {
         }
     }
 
-    /// Launches a detached POSIX shell script that waits for the current MO PID to terminate,
-    /// atomically swaps the bundle with rollback protection, cleans temp files, and opens the new MO.app.
-    private static func launchSwapAndRelaunchHelper(
-        oldPID: Int32,
-        stagedApp: URL,
-        targetApp: URL,
-        cleanupDir: URL
-    ) throws {
-        let script = """
+    /// Builds the hardened POSIX shell script used by `launchSwapAndRelaunchHelper`.
+    /// Exposed `internal` so automated tests can verify old-PID termination guarantees directly.
+    internal nonisolated static func makeSwapAndRelaunchScript() -> String {
+        """
+        trap '' HUP
         OLD_PID="$1"
         STAGED="$2"
         TARGET="$3"
         CLEANUP="$4"
         BACKUP="${TARGET}.mo_prev_backup"
 
-        # Wait up to 15s for the current MO process to exit cleanly
+        # 1. Wait up to 4s for graceful AppKit exit after sheet dismissal
         i=0
-        while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 75 ]; do
+        while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 20 ]; do
             sleep 0.2
             i=$((i + 1))
         done
 
+        # 2. If old process is somehow still alive, escalate cleanly SIGTERM -> SIGKILL
+        if kill -0 "$OLD_PID" 2>/dev/null; then
+            kill -TERM "$OLD_PID" 2>/dev/null || true
+            i=0
+            while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 10 ]; do
+                sleep 0.2
+                i=$((i + 1))
+            done
+        fi
+
+        if kill -0 "$OLD_PID" 2>/dev/null; then
+            kill -KILL "$OLD_PID" 2>/dev/null || true
+            i=0
+            while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 10 ]; do
+                sleep 0.2
+                i=$((i + 1))
+            done
+        fi
+
+        # Brief settle so LaunchServices registers the old PID termination before relaunch
+        sleep 0.3
+
         /usr/bin/xattr -dr com.apple.quarantine "$STAGED" 2>/dev/null || true
         rm -rf "$BACKUP" 2>/dev/null || true
+
+        relaunch_app() {
+            /usr/bin/open "$TARGET" 2>/dev/null || /usr/bin/open -n "$TARGET" 2>/dev/null || true
+        }
 
         if mv "$TARGET" "$BACKUP"; then
             if mv "$STAGED" "$TARGET"; then
                 rm -rf "$BACKUP" 2>/dev/null || true
-                /usr/bin/open -n "$TARGET"
+                relaunch_app
             else
                 # Automatic rollback if swap failed
                 mv "$BACKUP" "$TARGET" 2>/dev/null || true
-                /usr/bin/open -n "$TARGET"
+                relaunch_app
             fi
         else
-            /usr/bin/open -n "$TARGET"
+            relaunch_app
         fi
 
         rm -rf "$CLEANUP" 2>/dev/null || true
         """
+    }
+
+    /// Launches a detached POSIX shell script that guarantees the old MO PID exits before
+    /// atomically swapping the bundle (with rollback protection), cleaning temp files, and relaunching MO.app.
+    private static func launchSwapAndRelaunchHelper(
+        oldPID: Int32,
+        stagedApp: URL,
+        targetApp: URL,
+        cleanupDir: URL
+    ) throws {
+        let script = makeSwapAndRelaunchScript()
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")

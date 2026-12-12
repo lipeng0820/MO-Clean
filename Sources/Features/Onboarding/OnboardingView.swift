@@ -933,7 +933,7 @@ private struct OnboardingFeedbackBubble: View {
     private static let restingBottomMargin: CGFloat = 22
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
     }
 
     /// Maximum safe upward lift so neither the orb nor the 2 expanded satellite bubbles ever clip off the top edge.

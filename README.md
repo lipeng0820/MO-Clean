@@ -10,7 +10,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
 [![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
 [![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-2E6BFF)](./ReleaseNote.md)
+[![Release](https://img.shields.io/badge/Release-v1.2.1-2E6BFF)](./ReleaseNote.md)
 
 [核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [iPhone 体检](#iphone-深度体检与双轨空间减负) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
 
@@ -120,7 +120,7 @@
 - **100% 只读体检阶段**：系统诊断与空间扫描全程只读，绝不静默改动或删除任何文件；后台磁盘扫描支持 `NSCondition` 线程级挂起，暂停后零 CPU 与零 SSD 消耗。
 - **启动零钥匙串弹窗**：API Key 默认加密存储于应用私有 **AES-256-GCM 本地保险箱**（`~/Library/Application Support/MO/.api_keys.vault`，`0600` 权限，密钥派生绑定本机 `IOPlatformUUID`），启动与切换页面绝不弹出系统钥匙串授权；仅在用户主动点击 **「保存密钥」** 时按需同步至 macOS 钥匙串。
 - **发送前强制脱敏预览**：`PrivacyRedactor` 自动替换用户名、主机名、IP、邮箱、iPhone UDID/设备名与自定义敏感关键词，并在发送至任何云端大模型前提供完整脱敏 JSON 预览窗口；也可切换 **本地 Ollama** 实现 100% 离线诊断。
-- **Antigravity 官方 ACP 合规接入**：严格遵循 Google Antigravity 附加服务条款 Section 6，通过官方 ACP 协议驱动本机未修改 `agy acp --sandbox`（`plan` 只读模式、空工作目录隔离、拒绝写权限回调），**零接触任何 OAuth 令牌或登录凭证**。
+- **Antigravity 官方 ACP 合规接入**：严格遵循 [Google Antigravity 附加服务条款](https://antigravity.google/terms) 与 [Google 官方 FAQ](https://antigravity.google/docs/faq) 规则，通过官方 [ACP 协议（`agy acp --sandbox`）](https://antigravity.google/docs/cli/acp) 驱动本机未修改的官方运行时（强制 `plan` 只读模式、空工作目录隔离、拒绝非预期写权限回调），**零接触任何 OAuth 令牌或登录凭证**。
 - **Apple 官方公证与热更新强验签**：正式发行包（含内置 6 枚 `libimobiledevice` 动态库）全部使用 Apple `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 官方公证与离线装订；应用内热更新每次启动静默检测并支持两级克制提醒，安装前强制核验 **SHA-256 + Developer ID 签名**，杜绝中间人篡改。
 
 ---
@@ -140,9 +140,9 @@
 
 ### 方式一：下载官方公证 DMG（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.2.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.2.1-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
 2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
-3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.2.0`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并重启。
+3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.2.1`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并自动干净退出重启。
 
 ### 方式二：从源码编译
 
@@ -236,7 +236,7 @@ MO-Clean/
 <details>
 <summary><strong>Q5：下载后的 DMG 会触发 macOS「无法验证开发者」或「已损坏」弹窗吗？</strong></summary>
 
-不会。官方 GitHub Releases 发布的 `MO-Clean-1.2.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
+不会。官方 GitHub Releases 发布的 `MO-Clean-1.2.1-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
 </details>
 
 <details>
@@ -252,9 +252,23 @@ MO-Clean/
 </details>
 
 <details>
-<summary><strong>Q8：在 MO-Clean 中一键接入本机 Antigravity（Gemini 4 Neon）符合 Google 官方条款吗？</strong></summary>
+<summary><strong>Q8：在 MO-Clean 中一键接入本机 Antigravity 使用 Gemini 4 Neon 安全吗？符合 Google 官方条款吗？</strong></summary>
 
-完全合规。根据 2026 年 12 月 1 日修订版 Google Antigravity 附加服务条款 Section 6，第三方客户端通过官方 **ACP（Agent Client Protocol）** 协议驱动本机未经修改的 `agy` 运行时是明确受支持的方式。MO-Clean 仅启动官方 `agy acp --sandbox` 并强制启用只读 `plan` 模式，**绝不读取或复用任何 OAuth 令牌**，认证与配额扣减完全由本机 Antigravity 自身完成。
+**完全安全且 100% 符合 Google 官方规则。** Google 官方 [Antigravity FAQ](https://antigravity.google/docs/faq) 明确指出：
+> *"Running the unmodified Antigravity harness through its supported interfaces is permitted—including wrapping it with a third-party UI (for example, via Agent Client Protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode..."*
+
+MO-Clean 的实现严格落在 Google 官方许可与文档规范内：
+1. **标准官方 ACP 协议**：仅以子进程方式调用本机未修改的官方二进制 `agy acp --sandbox`，通过 stdio JSON-RPC 通信（与 Zed、JetBrains、VS Code 官方 ACP 插件完全同源）。
+2. **零接触 OAuth 凭证**：MO-Clean 绝不读取、复制或透传任何 OAuth Token 或登录文件；登录认证、模型调用与个人配额完全由本机官方 Antigravity 运行时自行管理。
+3. **只读沙箱安全边界**：强制设置 `mode = "plan"`（只读规划模式）、锁定空工作目录 `~/Library/Caches/MO/acp-workspace` 并自动取消任何非预期写权限回调；绝不改装为 API 代理或供多人共享。
+4. **个人 Google 账号安全保障**：官方 FAQ 亦明确说明，即便是触犯红线的第三方工具也仅影响 Antigravity 访问权限且提供申诉通道，绝不牵连整个 Google 账号。
+
+**Google 一手官方文档与政策链接（可随时点击核验）：**
+- [Google Antigravity 官方 FAQ（第三方软件与 ACP 合规条款原文）](https://antigravity.google/docs/faq)
+- [Google Antigravity 官方 ACP Server 指南（`agy acp`）](https://antigravity.google/docs/cli/acp)
+- [Google Antigravity 官方编辑器与第三方界面 ACP 集成文档](https://antigravity.google/docs/ide/extensions/acp)
+- [Google Antigravity 附加服务条款（Additional Terms of Service）](https://antigravity.google/terms)
+- [Agent Client Protocol (ACP) 开放协议规范](https://agentclientprotocol.com)
 </details>
 
 ---
@@ -262,6 +276,11 @@ MO-Clean/
 ## 版本发布记录（Release Notes）
 
 > 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.2.1`（2026-12-13）
+
+- **修复应用内热更新后旧版本无法自动退出、新旧双实例并存的问题**：热更新切换前主动解锁并关闭带 `.interactiveDismissDisabled` 的模态更新面板、释放托管子进程，并增加确定性退出兜底；同时加固热替换守护脚本（优雅等待 → `SIGTERM` → `SIGKILL` 逐级确认旧 PID 彻底退出后再原子替换并以单实例拉起新版）。
+- **应用内与文档补全 Google Antigravity 官方合规依据**：在 Antigravity 接入面板新增「Google 官方合规依据」快捷气泡，一键直达 Google 官方 FAQ、ACP 文档与服务条款，清晰呈现官方背书与只读安全边界。
 
 ### `v1.2.0`（2026-12-13）
 

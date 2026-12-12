@@ -43,6 +43,34 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 
 ---
 
+## v1.2.1 — 2026-12-13
+
+> 修复在线热更新完成后旧版本进程未能自动退出导致新旧双实例同时运行的问题，并在应用内与 FAQ 补全 Google Antigravity 官方 ACP 合规背书与一手直达链接。
+
+### 🐛 问题修复 (Fixed)
+
+- **修复应用内热更新后旧版本无法自动退出、新旧版本并存的缺陷**
+  - **根因定位**：旧版热更新进入 `.installing` 阶段时，模态更新弹窗（`AppUpdateSheet`）仍处于展示态且挂有 `.interactiveDismissDisabled(true)`，macOS AppKit 会因此拦截并取消 `NSApp.terminate(nil)`；与此同时，独立热替换脚本在等待超时后未确认旧 PID 退出即继续替换并以 `open -n` 拉起新实例，导致新旧两个 `MO.app` 同时持续运行。
+  - **彻底修复**：
+    1. 应用端在热替换交接前先刷新 `UserDefaults`、优雅关闭托管的 `AntigravityACPClient` 子进程，并立即解锁与关闭全部活跃模态 Sheet（`isTerminatingForUpdate = true` + `showUpdateSheet = false` + `window.endSheet`），等待 180ms 后调用 `NSApp.terminate(nil)` 并配备确定性退出兜底（`exit(0)` / `_exit(0)`）。
+    2. 守护热替换脚本加固为「优雅等待 4s → `SIGTERM`（2s）→ `SIGKILL`（2s）」逐级确认旧 PID 彻底退出后，再执行原子替换（含失败回滚）并以单实例方式 `/usr/bin/open "$TARGET"` 拉起新版，彻底杜绝双实例残留。
+
+### 🔧 优化改进 (Improved)
+
+- **应用内「Google 官方合规依据」快捷气泡与一手背书**：在「AI 辅助诊断」「首次引导 Step 2」及「iPhone 体检」的 Antigravity 接入面板中新增可点击的 **「Google 官方合规依据」** 液态玻璃气泡，清晰说明官方 ACP 许可边界与 MO-Clean 四重安全承诺，并直达 Google 一手官方链接（`antigravity.google/docs/faq`、`antigravity.google/docs/cli/acp`、`antigravity.google/terms`）。
+
+### ⚠️ 升级须知 (Upgrade Notes)
+
+- 本次热更新自动退出修复自 **`v1.2.1` 起生效**：若您当前正从 `v1.1.0` 或 `v1.2.0` 通过应用内热更新升级至 `v1.2.1`，由于执行替换的是旧版更新器，新版打开后若旧窗口仍在，只需手动退出旧窗口一次即可；从 `v1.2.1` 升级至未来所有版本均会干净自动退出并单实例重启。
+
+### 🛡️ 安全与隐私 (Security & Privacy)
+
+- **官方签名与公证校验**：正式发行包 `MO-Clean-1.2.1-arm64.dmg`（含内嵌 `libimobiledevice 1.4.0` 动态库）经 Apple `Developer ID Application (PQU5QBQ649)` 深度签名并通过 Apple Notary Service 公证装订（Notarization ID: `a8d8b52a-5d69-49fa-9708-ac08184c4bea`）。
+- **安装包校验（SHA-256）**：
+  - `MO-Clean-1.2.1-arm64.dmg`：`2ef661a0581c313b4b2b4d7d7da8d4fa5b486800292a4852e24c370e5cb94ccc`
+
+---
+
 ## v1.2.0 — 2026-12-13
 
 > 推出 **两级克制启动自动更新 UI** 与 **Google Antigravity 官方合规 ACP 一键接入（Gemini 4 Neon · Extra High）**，并重构 AI 接入页为极简互斥双模式切换体验；同时内置面向开发者与测试验收的本地测试模式及回环 Web 测试面板。
