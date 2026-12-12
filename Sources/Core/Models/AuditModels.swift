@@ -8,6 +8,7 @@ public enum MOSection: String, CaseIterable, Identifiable, Sendable {
     case overview
     case audit
     case fileCleaner
+    case iphoneCare
     case aiForensics
     case workbench
     case report

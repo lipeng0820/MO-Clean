@@ -95,10 +95,19 @@ if [[ ! -d "${APP_PATH}" ]]; then
     exit 1
 fi
 
-# 3. Re-sign cleanly with hardened runtime + verify signature
+# 3. Re-sign nested dylibs inside-out + sign main .app with hardened runtime & verify signature
 if [[ "${SIGN_IDENTITY}" != "-" ]]; then
+    if [[ -d "${APP_PATH}/Contents/Frameworks" ]]; then
+        echo "▶ Signing bundled Frameworks dylibs inside-out..."
+        for dylib in "${APP_PATH}/Contents/Frameworks/"*.dylib; do
+            [[ -f "${dylib}" ]] || continue
+            /usr/bin/codesign --force --options runtime --timestamp \
+                --sign "${SIGN_IDENTITY}" \
+                "${dylib}"
+        done
+    fi
     echo "▶ Signing ${APP_NAME}.app with hardened runtime & secure timestamp..."
-    /usr/bin/codesign --force --deep --options runtime --timestamp \
+    /usr/bin/codesign --force --options runtime --timestamp \
         --entitlements "${PROJECT_DIR}/Resources/MO.entitlements" \
         --sign "${SIGN_IDENTITY}" \
         "${APP_PATH}"

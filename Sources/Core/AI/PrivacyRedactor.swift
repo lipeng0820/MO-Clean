@@ -90,6 +90,108 @@ public enum PrivacyRedactor {
         return redactEnabled ? redact(raw, extraKeywords: extraKeywords) : raw
     }
 
+    /// Builds a compact, high-signal, PII-free JSON payload for iPhone deep AI reasoning & preview.
+    /// Explicitly omits UDID, ECID, serial numbers, custom device names, and personal filenames.
+    public static func buildRedactedIPhoneAuditJSON(from snapshot: IPhoneAuditSnapshot, redactEnabled: Bool, extraKeywords: String = "") -> String {
+        let topActiveApps = snapshot.activeApps.prefix(20).map { app -> [String: Any] in
+            var entry: [String: Any] = [
+                "name": app.displayName,
+                "bundle_id": app.bundleID,
+                "app_gb": round2(Double(app.staticBytes) / 1e9),
+                "data_gb": round2(Double(app.dynamicBytes) / 1e9),
+                "total_gb": round2(Double(app.totalBytes) / 1e9)
+            ]
+            if app.dynamicUsageUnavailable {
+                entry["data_skipped_by_installd"] = true
+            }
+            return entry
+        }
+
+        let topOffloaded = snapshot.offloadedApps.prefix(15).filter { $0.totalBytes >= 10_000_000 }.map { app in
+            "\(app.displayName) (\(app.bundleID)): \(round2(Double(app.totalBytes) / 1e6)) MB"
+        }
+
+        let sharedSummary = snapshot.fileSharingItems.prefix(12).map { item in
+            "\(item.appName) [.\(item.fileExtension.isEmpty ? "dir" : item.fileExtension)]: \(round2(Double(item.sizeBytes) / 1e6)) MB"
+        }
+
+        let diskWriters = snapshot.crashes.topDiskWriters.prefix(8).map { w in
+            "\(w.processName): \(Int(w.writtenMB.rounded())) MB in \(Int(w.durationSeconds.rounded()))s"
+        }
+
+        let payload: [String: Any] = [
+            "device": [
+                "model": snapshot.device.marketingName,
+                "product_type": snapshot.device.productType,
+                "capacity_label": snapshot.device.capacityLabel,
+                "ios_version": "\(snapshot.device.iosVersion) (\(snapshot.device.buildVersion))",
+                "passcode_protected": snapshot.device.passcodeProtected,
+                "icloud_backup_enabled": snapshot.device.cloudBackupEnabled,
+                "encrypted_backup": snapshot.device.encryptedBackupEnabled
+            ],
+            "battery": [
+                "current_pct": snapshot.battery.currentCapacityPercent,
+                "is_charging": snapshot.battery.isCharging,
+                "cycle_count": snapshot.battery.cycleCount as Any,
+                "operating_days": snapshot.battery.operatingDays.map { Int($0.rounded()) } as Any,
+                "design_mah": snapshot.battery.designCapacityMAh as Any,
+                "raw_max_mah": snapshot.battery.rawMaxCapacityMAh as Any,
+                "nominal_mah": snapshot.battery.nominalChargeCapacityMAh as Any,
+                "nominal_health_pct": snapshot.battery.nominalHealthPercent.map(round2) as Any,
+                "measured_health_pct": snapshot.battery.measuredHealthPercent.map(round2) as Any,
+                "live_temp_c": snapshot.battery.temperatureCelsius.map(round2) as Any,
+                "avg_temp_c": snapshot.battery.averageTempCelsius.map(round2) as Any,
+                "max_temp_c": snapshot.battery.maxHistoricalTempCelsius.map(round2) as Any,
+                "weighted_ra": snapshot.battery.weightedRa as Any,
+                "unexpected_power_offs": snapshot.battery.lifetimeUPOCount as Any
+            ],
+            "storage_gb": [
+                "physical_gb": round2(Double(snapshot.storage.physicalCapacityBytes) / 1e9),
+                "apfs_total_gb": round2(Double(snapshot.storage.apfsTotalBytes) / 1e9),
+                "strict_free_gb": round2(Double(snapshot.storage.strictFreeBytes) / 1e9),
+                "strict_free_pct": round2(snapshot.storage.strictFreePercent),
+                "restore_available_gb": round2(Double(snapshot.storage.restoreAvailableBytes) / 1e9),
+                "purgeable_est_gb": round2(Double(snapshot.storage.purgeableEstimatedBytes) / 1e9),
+                "active_apps_count": snapshot.activeApps.count,
+                "active_apps_static_gb": round2(Double(snapshot.storage.activeAppsStaticBytes) / 1e9),
+                "active_apps_dynamic_gb": round2(Double(snapshot.storage.activeAppsDynamicBytes) / 1e9),
+                "offloaded_apps_count": snapshot.offloadedApps.count,
+                "offloaded_residual_gb": round2(Double(snapshot.storage.offloadedAppsDynamicBytes) / 1e9),
+                "media_analysis_gb": round2(Double(snapshot.storage.mediaAnalysisBytes) / 1e9),
+                "system_and_unattributed_gb": round2(Double(snapshot.storage.systemAndUnattributedBytes) / 1e9),
+                "crash_logs_mb": round2(Double(snapshot.storage.crashLogsBytes) / 1e6)
+            ],
+            "top_active_apps": topActiveApps,
+            "top_offloaded_zombie_apps": topOffloaded,
+            "file_sharing_summary": sharedSummary,
+            "stability_and_logs": [
+                "panic_count": snapshot.crashes.panicCount,
+                "jetsam_count": snapshot.crashes.jetsamCount,
+                "springboard_killed_count": snapshot.crashes.springBoardKilledCount,
+                "top_jetsam_mem_hog": snapshot.crashes.topJetsamMemoryHog as Any,
+                "top_jetsam_mem_hog_mb": snapshot.crashes.topJetsamMemoryHogMaxMB.map { Int($0.rounded()) } as Any,
+                "disk_write_alert_count": snapshot.crashes.diskWriteAlertCount,
+                "top_disk_writers": diskWriters,
+                "cpu_resource_alert_count": snapshot.crashes.cpuResourceAlertCount,
+                "app_crashes": snapshot.crashes.appCrashNames,
+                "apple_intelligence_active": snapshot.crashes.appleIntelligenceActive
+            ],
+            "profiles_and_backups": [
+                "provisioning_profiles_total": snapshot.provisioningProfiles.count,
+                "provisioning_profiles_expiring_or_expired": snapshot.provisioningProfiles.filter { $0.isExpired || $0.isExpiringSoon }.count,
+                "mac_local_backups_count": snapshot.macLocalBackups.count,
+                "mac_local_backups_gb": round2(Double(snapshot.macLocalBackups.reduce(0) { $0 + $1.sizeBytes }) / 1e9)
+            ],
+            "calm_rating_stars": snapshot.rating.overallStars
+        ]
+
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+              let raw = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return redactEnabled ? redact(raw, extraKeywords: extraKeywords) : raw
+    }
+
     private static func round2(_ v: Double) -> Double {
         (v * 100.0).rounded() / 100.0
     }

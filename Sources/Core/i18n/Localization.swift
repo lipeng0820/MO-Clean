@@ -133,6 +133,7 @@ public enum L10nKey: String, Sendable {
     case navOverview
     case navAudit
     case navFileCleaner
+    case navIPhoneCare
     case navAIForensics
     case navWorkbench
     case navReport
@@ -180,6 +181,7 @@ public enum L10nCatalog {
         .navOverview: ("体检总览", "Overview"),
         .navAudit: ("分板块体检清单", "Audit Findings"),
         .navFileCleaner: ("文件清理", "File Cleaner"),
+        .navIPhoneCare: ("iPhone 体检", "iPhone Care"),
         .navAIForensics: ("AI 辅助诊断", "AI Diagnostics"),
         .navWorkbench: ("安全干预工作台", "Intervention Workbench"),
         .navReport: ("执行报告与回滚", "Execution & Rollback"),
@@ -251,6 +253,12 @@ public enum L10nCatalog {
             .japanese: "ファイル整理", .french: "Nettoyeur",
             .russian: "Очистка файлов", .spanish: "Limpiador",
             .german: "Dateibereinigung", .korean: "파일 정리"
+        ],
+        .navIPhoneCare: [
+            .zhHans: "iPhone 体检", .english: "iPhone Care",
+            .japanese: "iPhone 診断", .french: "Diagnostic iPhone",
+            .russian: "Проверка iPhone", .spanish: "Salud de iPhone",
+            .german: "iPhone-Check", .korean: "iPhone 진단"
         ],
         .navAIForensics: [
             .zhHans: "AI 辅助诊断", .english: "AI Diagnostics",

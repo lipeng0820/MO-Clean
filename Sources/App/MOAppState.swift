@@ -122,11 +122,46 @@ public final class MOAppState {
     // In-App GitHub Releases Hot-Updater (Option A)
     public let updater = AppUpdater()
 
+    // Standalone iPhone Care State (Plan A — Bundled libimobiledevice + Parallel AI)
+    public var iphoneConnectionState: IPhoneConnectionState = .disconnected
+    public var iphoneSnapshot: IPhoneAuditSnapshot? = nil
+    public var iphonePreCleanupSnapshot: IPhoneAuditSnapshot? = nil
+    public var iphoneCleanupDelta: IPhoneCleanupDelta? = nil
+    public var macLocalIOSBackups: [MacLocalIOSBackup] = []
+    public var isScanningIPhone: Bool = false
+    public var iphoneScanProgress: Double = 0.0
+    public var iphoneScanPhaseZH: String = ""
+    public var iphoneScanPhaseEN: String = ""
+    public var iphoneScanError: String? = nil
+    public var selectedIPhoneCleanupIDs: Set<String> = []
+    public var completedIPhoneGuidedIDs: Set<String> = []
+    public var isExecutingIPhoneCleanup: Bool = false
+    public var iphoneCleanupProgressText: String = ""
+    public var iphoneCleanupLogs: [IPhoneCleanupLogEntry] = []
+    public var isRunningIPhoneAI: Bool = false
+    public var iphoneAIDeepReport: String = ""
+    public var iphoneAIError: String? = nil
+    public var iphoneAIChatMessages: [AIChatMessage] = []
+    public var iphoneItemAINotes: [String: PersistedAIFeasibilityRecord] = [:] {
+        didSet { persistIPhoneItemAINotes() }
+    }
+    public var askingIPhoneItemID: String? = nil
+    public var showIPhoneAIPayloadPreview: Bool = false
+    public var iphoneUSBStabilityNotice: String? = nil
+    public var iphoneDebugLogs: [String] = []
+    public var showIPhoneDebugLogs: Bool = false
+    private let iphoneMonitor = IPhoneDeviceMonitor()
+    private var iphoneScanTask: Task<Void, Never>?
+    private var iphoneDisconnectDebounceTask: Task<Void, Never>?
+    private var userCancelledIPhoneScan: Bool = false
+    private var activeIPhoneScanUDID: String?
+
     public init() {
         loadPersistedState()
         Task {
             await refreshReadiness()
         }
+        startIPhoneMonitoring()
         updater.scheduleSilentStartupCheck()
     }
 
@@ -1508,6 +1543,10 @@ public final class MOAppState {
            let decoded = try? JSONDecoder().decode([String: PersistedAIFeasibilityRecord].self, from: data) {
             savedAIFeasibilityNotes = decoded
         }
+        if let data = UserDefaults.standard.data(forKey: "mo.iphone.ai.notes.v1"),
+           let decoded = try? JSONDecoder().decode([String: PersistedAIFeasibilityRecord].self, from: data) {
+            iphoneItemAINotes = decoded
+        }
         if let arr = UserDefaults.standard.stringArray(forKey: "mo.whitelist") {
             whitelistedIDs = Set(arr)
         }
@@ -1576,5 +1615,449 @@ public final class MOAppState {
         if let data = try? JSONEncoder().encode(trashedFileRecords) {
             UserDefaults.standard.set(data, forKey: "mo.trashedfiles")
         }
+    }
+
+    private func persistIPhoneItemAINotes() {
+        guard !isRestoringPersistedState else { return }
+        if let data = try? JSONEncoder().encode(iphoneItemAINotes) {
+            UserDefaults.standard.set(data, forKey: "mo.iphone.ai.notes.v1")
+        }
+    }
+
+    // MARK: - Standalone iPhone Care Lifecycle, Cleanup & Parallel AI
+
+    public var isIPhoneConnected: Bool {
+        if case .disconnected = iphoneConnectionState { return false }
+        return true
+    }
+
+    public var selectedIPhoneCleanupItems: [IPhoneMacCleanupItem] {
+        guard let snap = iphoneSnapshot else { return [] }
+        return snap.macCleanupItems.filter { selectedIPhoneCleanupIDs.contains($0.id) }
+    }
+
+    public var selectedIPhoneCleanupBytes: Int64 {
+        selectedIPhoneCleanupItems.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    public var isAIConfiguredForIPhone: Bool {
+        if !llmConfig.provider.requiresAPIKey { return true }
+        return !KeychainStore.loadAPIKey(for: llmConfig.provider).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public func syncIPhoneDebugLogs() {
+        iphoneDebugLogs = IPhoneCareLogger.shared.recentLines()
+    }
+
+    public func openIPhoneLogFile() {
+        let url = IPhoneCareLogger.shared.logFileURL
+        if !FileManager.default.fileExists(atPath: url.path) {
+            IPhoneCareLogger.shared.log("Diagnostic log initialized")
+            syncIPhoneDebugLogs()
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    public func copyIPhoneLogsToClipboard() {
+        syncIPhoneDebugLogs()
+        let text = iphoneDebugLogs.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    public func startIPhoneMonitoring() {
+        iphoneMonitor.start { [weak self] kind, udid in
+            Task { @MainActor [weak self] in
+                self?.handleIPhoneUSBEvent(kind: kind, udid: udid)
+            }
+        }
+        Task {
+            await refreshIPhoneConnection()
+        }
+    }
+
+    private func handleIPhoneUSBEvent(kind: IPhoneUSBEventKind, udid: String) {
+        syncIPhoneDebugLogs()
+        switch kind {
+        case .added, .paired:
+            iphoneDisconnectDebounceTask?.cancel()
+            iphoneDisconnectDebounceTask = nil
+            if isScanningIPhone {
+                IPhoneCareLogger.shared.log("USB event (\(kind)) ignored while active scan is running")
+                syncIPhoneDebugLogs()
+                return
+            }
+            Task { await refreshIPhoneConnection() }
+
+        case .removed:
+            // Debounce transient USB3 hub resets before concluding the cable was genuinely unplugged.
+            // While scanning, allow 9.5s so the probe's 8s auto-reconnect recovery window can finish cleanly.
+            let debounceNs: UInt64 = isScanningIPhone ? 9_500_000_000 : 1_500_000_000
+            iphoneDisconnectDebounceTask?.cancel()
+            iphoneDisconnectDebounceTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: debounceNs)
+                guard !Task.isCancelled, let self else { return }
+                let liveUDIDs = await Task.detached(priority: .utility) {
+                    IPhoneDiagnosticsProbe.listUSBUDIDs()
+                }.value
+                guard !Task.isCancelled else { return }
+
+                let stillPresent: Bool
+                if let activeUDID = self.activeIPhoneScanUDID {
+                    stillPresent = liveUDIDs.contains(activeUDID)
+                } else {
+                    stillPresent = liveUDIDs.contains(udid) || !liveUDIDs.isEmpty
+                }
+                if stillPresent {
+                    IPhoneCareLogger.shared.log("USB removed debounce: device still present, ignoring transient event")
+                    self.syncIPhoneDebugLogs()
+                    return
+                }
+
+                IPhoneCareLogger.shared.log("USB removed confirmed after debounce")
+                self.iphoneConnectionState = .disconnected
+                if self.isScanningIPhone {
+                    self.userCancelledIPhoneScan = false
+                    self.iphoneScanTask?.cancel()
+                    self.iphoneScanTask = nil
+                    self.isScanningIPhone = false
+                    self.activeIPhoneScanUDID = nil
+                    self.iphoneScanError = LocalizationManager.shared.t(
+                        "检测到 iPhone USB 连接已断开且未能在 9 秒内重连，扫描已停止。若使用 USB-C 扩展坞，建议改插 Mac 机身原生接口后重试。",
+                        "iPhone USB connection dropped and did not recover within 9s. Try plugging directly into a Mac USB-C port."
+                    )
+                }
+                self.syncIPhoneDebugLogs()
+            }
+
+        case .unknown:
+            break
+        }
+    }
+
+    public func refreshIPhoneConnection() async {
+        guard !isScanningIPhone else {
+            IPhoneCareLogger.shared.log("refreshIPhoneConnection skipped: scan in progress")
+            syncIPhoneDebugLogs()
+            return
+        }
+        let (stateResult, backups) = await Task.detached(priority: .utility) {
+            (IPhoneDiagnosticsProbe.probeConnectionState(), MacLocalBackupScanner.scanBackups())
+        }.value
+
+        // Re-check in case a scan began while probe was in flight
+        guard !isScanningIPhone else {
+            syncIPhoneDebugLogs()
+            return
+        }
+
+        macLocalIOSBackups = backups
+        let previousState = iphoneConnectionState
+        iphoneConnectionState = stateResult
+        syncIPhoneDebugLogs()
+
+        if case .ready(let dev) = stateResult {
+            if case .disconnected = previousState, iphoneSnapshot == nil {
+                iphoneScanError = nil
+            } else if let snap = iphoneSnapshot, snap.device.udid != dev.udid {
+                iphoneSnapshot = nil
+                iphonePreCleanupSnapshot = nil
+                iphoneCleanupDelta = nil
+                iphoneAIDeepReport = ""
+                iphoneAIChatMessages = []
+                selectedIPhoneCleanupIDs = []
+                completedIPhoneGuidedIDs = []
+            }
+        }
+    }
+
+    public func startIPhoneAudit(markPostCleanup: Bool = false) {
+        guard !isScanningIPhone else { return }
+        let targetUDID: String?
+        switch iphoneConnectionState {
+        case .ready(let summary): targetUDID = summary.udid
+        case .needsTrustOrUnlock(let udid, _): targetUDID = udid
+        case .disconnected: targetUDID = nil
+        }
+
+        guard let udid = targetUDID else {
+            Task { await refreshIPhoneConnection() }
+            return
+        }
+
+        iphoneDisconnectDebounceTask?.cancel()
+        iphoneDisconnectDebounceTask = nil
+        userCancelledIPhoneScan = false
+        activeIPhoneScanUDID = udid
+        isScanningIPhone = true
+        iphoneScanError = nil
+        iphoneUSBStabilityNotice = nil
+        iphoneScanProgress = 0.04
+        iphoneScanPhaseZH = "正在建立 iPhone 安全只读连接…"
+        iphoneScanPhaseEN = "Establishing read-only iPhone connection…"
+        syncIPhoneDebugLogs()
+
+        let baselineForDelta = markPostCleanup ? (iphonePreCleanupSnapshot ?? iphoneSnapshot) : nil
+
+        iphoneScanTask?.cancel()
+        iphoneScanTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let snap = try await IPhoneDiagnosticsProbe.runFullAudit(
+                    udid: udid,
+                    onUSBNotice: { [weak self] notice in
+                        Task { @MainActor [weak self] in
+                            self?.iphoneUSBStabilityNotice = notice
+                            self?.syncIPhoneDebugLogs()
+                        }
+                    },
+                    progress: { [weak self] pct, zh, en in
+                        Task { @MainActor [weak self] in
+                            self?.iphoneScanProgress = pct
+                            self?.iphoneScanPhaseZH = zh
+                            self?.iphoneScanPhaseEN = en
+                            self?.syncIPhoneDebugLogs()
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self.iphoneConnectionState = .ready(snap.device)
+                self.iphoneSnapshot = snap
+                self.macLocalIOSBackups = snap.macLocalBackups
+                self.selectedIPhoneCleanupIDs = Set(snap.macCleanupItems.filter(\.isLowRisk).map(\.id))
+
+                if let before = baselineForDelta {
+                    self.iphoneCleanupDelta = IPhoneCleanupDelta(
+                        beforeStrictFreeBytes: before.storage.strictFreeBytes,
+                        afterStrictFreeBytes: snap.storage.strictFreeBytes,
+                        beforeRestoreAvailBytes: before.storage.restoreAvailableBytes,
+                        afterRestoreAvailBytes: snap.storage.restoreAvailableBytes,
+                        beforeOffloadedCount: before.offloadedApps.count,
+                        afterOffloadedCount: snap.offloadedApps.count,
+                        beforeLogCount: before.crashes.totalLogFiles,
+                        afterLogCount: snap.crashes.totalLogFiles
+                    )
+                }
+                self.isScanningIPhone = false
+                self.activeIPhoneScanUDID = nil
+                self.syncIPhoneDebugLogs()
+            } catch is CancellationError {
+                self.isScanningIPhone = false
+                self.activeIPhoneScanUDID = nil
+                if !self.userCancelledIPhoneScan && self.iphoneScanError == nil {
+                    self.iphoneScanError = LocalizationManager.shared.t(
+                        "扫描任务意外中断，请点击「诊断日志」查看详情并重试。",
+                        "Scan was interrupted unexpectedly. Open Diagnostic Logs for details and retry."
+                    )
+                }
+                self.syncIPhoneDebugLogs()
+            } catch let err as IPhoneProbeError {
+                self.isScanningIPhone = false
+                self.activeIPhoneScanUDID = nil
+                self.iphoneScanError = err.localizedDescription
+                if case .needsTrustOrUnlock(let reason) = err {
+                    self.iphoneConnectionState = .needsTrustOrUnlock(udid: udid, reason: reason)
+                }
+                self.syncIPhoneDebugLogs()
+            } catch {
+                self.isScanningIPhone = false
+                self.activeIPhoneScanUDID = nil
+                self.iphoneScanError = error.localizedDescription
+                self.syncIPhoneDebugLogs()
+            }
+        }
+    }
+
+    public func stopIPhoneAudit() {
+        userCancelledIPhoneScan = true
+        IPhoneCareLogger.shared.log("User manually stopped iPhone scan")
+        iphoneScanTask?.cancel()
+        iphoneScanTask = nil
+        isScanningIPhone = false
+        activeIPhoneScanUDID = nil
+        syncIPhoneDebugLogs()
+    }
+
+    public func executeSelectedIPhoneCleanups(backupSharedDocs: Bool) async {
+        guard let snap = iphoneSnapshot, !isExecutingIPhoneCleanup else { return }
+        let items = selectedIPhoneCleanupItems
+        guard !items.isEmpty else { return }
+
+        if iphonePreCleanupSnapshot == nil {
+            iphonePreCleanupSnapshot = snap
+        }
+        isExecutingIPhoneCleanup = true
+        iphoneCleanupProgressText = ""
+
+        let logs = await IPhoneCleanupExecutor.execute(
+            udid: snap.device.udid,
+            items: items,
+            backupFileSharingBeforeDelete: backupSharedDocs
+        ) { [weak self] idx, total, title in
+            Task { @MainActor [weak self] in
+                self?.iphoneCleanupProgressText = "(\(idx)/\(total)) \(title)"
+            }
+        }
+
+        iphoneCleanupLogs.insert(contentsOf: logs, at: 0)
+        selectedIPhoneCleanupIDs.removeAll()
+        isExecutingIPhoneCleanup = false
+        iphoneCleanupProgressText = ""
+
+        startIPhoneAudit(markPostCleanup: true)
+    }
+
+    public func exportIPhoneSharedDocument(_ item: IPhoneMacCleanupItem) async {
+        guard let snap = iphoneSnapshot,
+              let bid = item.bundleID,
+              let remotePath = item.relativePath else { return }
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = URL(fileURLWithPath: remotePath).lastPathComponent
+        guard panel.runModal() == .OK, let destURL = panel.url else { return }
+
+        let ok = await IPhoneCleanupExecutor.exportSingleFileSharingDocument(
+            udid: snap.device.udid,
+            bundleID: bid,
+            remotePath: remotePath,
+            to: destURL
+        )
+        iphoneCleanupLogs.insert(IPhoneCleanupLogEntry(
+            title: "导出：\(item.title)",
+            success: ok,
+            detail: ok ? "已保存至 \(destURL.path)" : "导出失败，请检查 USB 连接与解锁状态"
+        ), at: 0)
+    }
+
+    public func trashMacLocalBackup(_ backup: MacLocalIOSBackup) {
+        do {
+            var resulting: NSURL?
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: backup.path), resultingItemURL: &resulting)
+            macLocalIOSBackups.removeAll { $0.id == backup.id }
+            iphoneCleanupLogs.insert(IPhoneCleanupLogEntry(
+                title: "旧备份：\(backup.deviceName)",
+                success: true,
+                detail: "已安全移入 macOS 废纸篓"
+            ), at: 0)
+        } catch {
+            iphoneCleanupLogs.insert(IPhoneCleanupLogEntry(
+                title: "旧备份：\(backup.deviceName)",
+                success: false,
+                detail: error.localizedDescription
+            ), at: 0)
+        }
+    }
+
+    public func exportIPhoneMarkdownReport() {
+        guard let snap = iphoneSnapshot else { return }
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd_HHmm"
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(snap.device.marketingName.replacingOccurrences(of: " ", with: "_"))_体检报告_\(df.string(from: Date())).md"
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let md = IPhoneMarkdownExporter.renderMarkdown(snapshot: snap, aiDeepReport: iphoneAIDeepReport)
+        try? md.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - iPhone Parallel AI Deep Diagnosis, Per-Item Safety & Contextual Chat
+
+    public func runIPhoneDeepAIAnalysis() async {
+        guard let snap = iphoneSnapshot, !isRunningIPhoneAI else { return }
+        isRunningIPhoneAI = true
+        iphoneAIError = nil
+
+        let l10n = LocalizationManager.shared
+        let payload = PrivacyRedactor.buildRedactedIPhoneAuditJSON(
+            from: snap,
+            redactEnabled: llmConfig.redactSensitiveFields,
+            extraKeywords: llmConfig.customRedactionKeywords
+        )
+        let apiKey = KeychainStore.loadAPIKey(for: llmConfig.provider)
+
+        let systemPrompt = l10n.isChinese
+            ? """
+              你是 MO-Clean（摩可灵）的资深 iPhone 硬件与存储优化顾问。你的风格极简、专业、反焦虑、绝不建议盲删重要个人数据。
+              请基于这份已脱敏的 iPhone 体检 JSON 数据，输出清晰精炼的 Markdown 深度会诊：
+              1. **一句话核心判断**：硬件/电池是否健康，当前最拖累体验的真正瓶颈是什么？
+              2. **跨指标隐藏根因**：把真实可用空间、未上报超级容器（如 data_skipped_by_installd 项）、写盘大户与 Jetsam 内存强杀串联起来解释因果。
+              3. **最快腾出 20~40 GB 的“性价比最优路线”**：按收益从大到小列出 3~5 步具体动作，明确区分“零数据风险可立即清理”与“需注意保留聊天/原片”。
+              4. **不必折腾的正常项**：安抚用户哪些指标其实很优秀、无需焦虑。
+              """
+            : """
+              You are MO-Clean's calm senior iPhone diagnostics & storage advisor. Be concise, practical, and anti-anxiety.
+              Based on the redacted iPhone telemetry JSON, write a clear Markdown synthesis covering:
+              1) One-sentence health verdict (hardware vs real bottleneck).
+              2) Cross-signal root causes (connecting strict free space, skipped huge containers, disk-write spikes, and Jetsam/SpringBoard kills).
+              3) Highest-leverage 3-5 step plan to reclaim 20-40 GB safely without losing personal data.
+              4) What is already healthy and safe to ignore.
+              \(l10n.aiReplyLanguageInstruction)
+              """
+
+        let userPrompt = "iPhone Redacted Telemetry Snapshot:\n```json\n\(payload)\n```"
+        do {
+            let reply = try await LLMClient.analyze(config: llmConfig, apiKey: apiKey, systemPrompt: systemPrompt, userPrompt: userPrompt)
+            iphoneAIDeepReport = reply
+        } catch {
+            iphoneAIError = error.localizedDescription
+        }
+        isRunningIPhoneAI = false
+    }
+
+    public func askAIForIPhoneItem(cacheKey: String, title: String, category: String, sizeBytes: Int64, contextNote: String) async {
+        guard let snap = iphoneSnapshot else { return }
+        askingIPhoneItemID = cacheKey
+        let l10n = LocalizationManager.shared
+        let apiKey = KeychainStore.loadAPIKey(for: llmConfig.provider)
+
+        let sys = l10n.isChinese
+            ? "你是 MO-Clean 的 iPhone 防误删安全顾问。请用 3 句简洁通俗的中文回答：1) 这项数据/App 大致存了什么？2) 删除或清理后会不会丢失不可恢复的本地数据？3) 明确建议：直接清理 / 先备份再删 / 保留。"
+            : "You are MO-Clean's iPhone cleanup safety advisor. Answer in 3 crisp sentences: 1) What is stored here? 2) Any risk of losing unsynced local data? 3) Clear verdict: Safe to remove / Export first / Keep. \(l10n.aiReplyLanguageInstruction)"
+
+        let safeContext = llmConfig.redactSensitiveFields ? PrivacyRedactor.redact(contextNote) : contextNote
+        let prompt = """
+        Device: \(snap.device.marketingName) (iOS \(snap.device.iosVersion)), Strict Free: \(String(format: "%.1f GB", Double(snap.storage.strictFreeBytes)/1e9))
+        Item: \(title)
+        Category: \(category)
+        Size: \(String(format: "%.1f MB", Double(sizeBytes)/1e6))
+        Context: \(safeContext)
+        """
+
+        do {
+            let reply = try await LLMClient.analyze(config: llmConfig, apiKey: apiKey, systemPrompt: sys, userPrompt: prompt)
+            iphoneItemAINotes[cacheKey] = PersistedAIFeasibilityRecord(note: reply, model: llmConfig.model, askedAt: Date())
+        } catch {
+            iphoneItemAINotes[cacheKey] = PersistedAIFeasibilityRecord(note: "⚠ \(error.localizedDescription)", model: llmConfig.model, askedAt: Date())
+        }
+        askingIPhoneItemID = nil
+    }
+
+    public func sendIPhoneAIChatMessage(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let snap = iphoneSnapshot, !isRunningIPhoneAI else { return }
+        iphoneAIChatMessages.append(AIChatMessage(isUser: true, text: trimmed))
+        isRunningIPhoneAI = true
+        iphoneAIError = nil
+
+        let l10n = LocalizationManager.shared
+        let payload = PrivacyRedactor.buildRedactedIPhoneAuditJSON(
+            from: snap,
+            redactEnabled: llmConfig.redactSensitiveFields,
+            extraKeywords: llmConfig.customRedactionKeywords
+        )
+        let apiKey = KeychainStore.loadAPIKey(for: llmConfig.provider)
+
+        let sys = l10n.isChinese
+            ? "你是 MO-Clean 内置的 iPhone 健康与清理顾问。严格依据脱敏体检 JSON 回答追问，给出精准、防误删、操作路径清晰且反焦虑的建议。"
+            : "You are MO-Clean's built-in iPhone health & cleanup advisor. Answer strictly from the redacted iPhone telemetry with safe, exact, anti-anxiety steps. \(l10n.aiReplyLanguageInstruction)"
+
+        let userPrompt = "Current iPhone Telemetry:\n\(payload)\n\nUser Question: \(trimmed)"
+        do {
+            let reply = try await LLMClient.analyze(config: llmConfig, apiKey: apiKey, systemPrompt: sys, userPrompt: userPrompt)
+            iphoneAIChatMessages.append(AIChatMessage(isUser: false, text: reply))
+        } catch {
+            iphoneAIError = error.localizedDescription
+        }
+        isRunningIPhoneAI = false
     }
 }

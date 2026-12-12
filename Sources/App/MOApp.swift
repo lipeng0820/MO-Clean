@@ -41,7 +41,7 @@ public struct MORootView: View {
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
     }
 
     public var body: some View {
@@ -124,6 +124,8 @@ public struct MORootView: View {
                             AuditModulesView()
                         case .fileCleaner:
                             FileCleanerView()
+                        case .iphoneCare:
+                            IPhoneCareView()
                         case .aiForensics:
                             AIForensicsView()
                         case .workbench:
@@ -461,6 +463,16 @@ public struct MORootView: View {
                 ? formatBytes(selBytes)
                 : (state.activeTrashedRecordsCount > 0 ? "♻\(state.activeTrashedRecordsCount)" : nil)
             return (l10n.s(.navFileCleaner), "chart.pie.fill", badgeStr, MOTheme.emerald)
+        case .iphoneCare:
+            if let snap = state.iphoneSnapshot {
+                let star = String(format: "%.1f★", snap.rating.overallStars)
+                let tint: Color = snap.rating.overallStars >= 3.5 ? MOTheme.emerald : MOTheme.amber
+                return (l10n.s(.navIPhoneCare), "iphone.gen3", star, tint)
+            }
+            if state.isIPhoneConnected {
+                return (l10n.s(.navIPhoneCare), "iphone.gen3", "USB", MOTheme.emerald)
+            }
+            return (l10n.s(.navIPhoneCare), "iphone.gen3", nil, nil)
         case .aiForensics:
             return (l10n.s(.navAIForensics), "brain.head.profile", state.llmConfig.reasoningEffort == .extraHigh ? "XHigh" : nil, nil)
         case .workbench:
