@@ -10,7 +10,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
 [![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
 [![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-2E6BFF)](./ReleaseNote.md)
+[![Release](https://img.shields.io/badge/Release-v1.2.0-2E6BFF)](./ReleaseNote.md)
 
 [核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [iPhone 体检](#iphone-深度体检与双轨空间减负) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
 
@@ -44,7 +44,7 @@
 
 ### 2. AI 深度诊断（Pluggable AI Deep Diagnostics）
 - **跨指标隐藏根因关联**：将只读采集的脱敏系统快照交由大模型进行深度因果推理，识别静态规则难以察觉的联动故障（例如“远控客户端守护进程异常重启 → 引发 `logd` 写盘风暴 → 导致 APFS 快照膨胀与 SSD 磨损加速”），并明确区分**真正影响体验的问题**与**完全不必折腾的正常常驻工具**。
-- **多模型平台与离线本地 AI 全兼容**：原生支持 **Google Gemini（推荐 `Gemini 4 Neon` + `Extra High` 推理强度）**、**OpenAI**、**uToken.me**、**自定义 OpenAI 兼容端点** 以及完全断网可用的 **本地 Ollama**；切换提供商自动同步标准 API Base URL，支持在线拉取 Model List、一键测试连通性（带呼吸灯引导）与基于当前体检快照的连续上下文追问。
+- **多模型平台、官方 Antigravity ACP 与离线本地 AI 全兼容**：采用左右互斥双模式极简切换——本机已安装并登录 **Google Antigravity** 时，可通过 **官方 ACP 协议（`agy acp --sandbox` + `plan` 只读模式，零接触 OAuth 凭证）** 一键免 Key 接入 **`Gemini 4 Neon` + `Extra High`** 并实时查看配额；亦原生支持 **Google Gemini API**、**OpenAI**、**uToken.me**、**OpenRouter**、**自定义 OpenAI 兼容端点** 及 100% 离线的 **本地 Ollama**。
 
 ### 3. AI 辅助安全修复（AI-Guided Safe Remediation）
 - **逐项「问问 AI 能不能删」**：在「安全干预工作台」中，面对任何未知的缓存目录、数据库、崩溃进程或启动项，都可一键让 AI 用通俗语言解释“它是什么、删了会不会丢数据或破坏环境、建议清理还是保留”；研判结果自动本地持久化，后续可按需点击「再问 AI 能不能删」刷新。
@@ -88,7 +88,7 @@
 | **iPhone 深度体检与减负** | **支持**：内置零依赖 `libimobiledevice`、电芯/NVMe/存储/日志全景诊断 + 双轨清理 + 脱敏 AI 会诊 | 通常需单独购买付费手机助手软件 |
 | **系统隐私与密钥体验** | **零启动弹窗**：AES-256-GCM 本地加密保险箱 + AI 请求前 PII 强制脱敏预览 + 支持本地离线 Ollama | 部分工具常驻后台守护进程或上传匿名遥测统计 |
 | **系统权限引导** | **统一收口 + 拖拽授权**：应用内直接拖拽 `MO.app` 图标至系统设置列表，覆盖 4 项 TCC 权限 | 往往需要用户手动在 Finder 中层层查找应用路径 |
-| **分发与更新机制** | **开源免费 · Apple 官方公证** · 内置 GitHub Releases 验签无感热更新 | 付费订阅制，代码闭源 |
+| **分发与更新机制** | **开源免费 · Apple 官方公证** · 每次启动自动检测 GitHub Releases + 两级克制液态微光提醒 + 验签无感热更新 | 付费订阅制，代码闭源 |
 
 ---
 
@@ -102,7 +102,7 @@
 | **分板块体检清单** | 硬件与 SSD SMART、存储与 APFS 快照、日志风暴与近 7 天 24h 异常写盘、夜间唤醒与 Launchd 常驻、无主僵尸缓存五大临床视图。 |
 | **文件清理** | Space Lens（Sunburst + Treemap）本地磁盘扫描、应用关联数据防误删清理、Spotlight 闲置筛选、真暂停/续扫、移入回收站并一键还原原路径。 |
 | **iPhone 体检** | 零依赖内置原生通信驱动、可视化存储条与电池/NVMe 圆环、双轨清理（电脑端批量代劳 + 手机端引导 + 本机旧备份移入废纸篓）、脱敏 AI 并行会诊与持久化诊断日志。 |
-| **AI 辅助诊断** | 多模型接入（Gemini / OpenAI / uToken.me / Custom / Ollama）、`Extra High` 推理、脱敏载荷全文预览、深层诊断报告与实时对话追问。 |
+| **AI 辅助诊断** | 左右互斥双模式切换：**本机 Antigravity 官方 ACP（免 Key 一键用 Gemini 4 Neon）** 与 **API Key / 本地 Ollama**（Gemini / OpenAI / uToken.me / OpenRouter / Ollama），`Extra High` 推理、脱敏载荷全文预览、深层诊断报告与实时对话追问。 |
 | **安全干预工作台** | 五道防误删护栏、逐项「问问 AI 能不能删」、逐项本机密码验证、可随时中断的 PTY 实时控制台。 |
 | **执行报告与回滚** | 清理前后系统指标量化对比、APFS 快照一键瘦身、备份保险箱一键恢复、Markdown 报告导出。 |
 
@@ -120,7 +120,8 @@
 - **100% 只读体检阶段**：系统诊断与空间扫描全程只读，绝不静默改动或删除任何文件；后台磁盘扫描支持 `NSCondition` 线程级挂起，暂停后零 CPU 与零 SSD 消耗。
 - **启动零钥匙串弹窗**：API Key 默认加密存储于应用私有 **AES-256-GCM 本地保险箱**（`~/Library/Application Support/MO/.api_keys.vault`，`0600` 权限，密钥派生绑定本机 `IOPlatformUUID`），启动与切换页面绝不弹出系统钥匙串授权；仅在用户主动点击 **「保存密钥」** 时按需同步至 macOS 钥匙串。
 - **发送前强制脱敏预览**：`PrivacyRedactor` 自动替换用户名、主机名、IP、邮箱、iPhone UDID/设备名与自定义敏感关键词，并在发送至任何云端大模型前提供完整脱敏 JSON 预览窗口；也可切换 **本地 Ollama** 实现 100% 离线诊断。
-- **Apple 官方公证与热更新强验签**：正式发行包（含内置 6 枚 `libimobiledevice` 动态库）全部使用 Apple `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 官方公证与离线装订；应用内热更新前强制核验 **SHA-256 + Developer ID 签名**，杜绝中间人篡改。
+- **Antigravity 官方 ACP 合规接入**：严格遵循 Google Antigravity 附加服务条款 Section 6，通过官方 ACP 协议驱动本机未修改 `agy acp --sandbox`（`plan` 只读模式、空工作目录隔离、拒绝写权限回调），**零接触任何 OAuth 令牌或登录凭证**。
+- **Apple 官方公证与热更新强验签**：正式发行包（含内置 6 枚 `libimobiledevice` 动态库）全部使用 Apple `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 官方公证与离线装订；应用内热更新每次启动静默检测并支持两级克制提醒，安装前强制核验 **SHA-256 + Developer ID 签名**，杜绝中间人篡改。
 
 ---
 
@@ -139,9 +140,9 @@
 
 ### 方式一：下载官方公证 DMG（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.1.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.2.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
 2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
-3. 后续有新版本发布时，点击左下角 **`MO v1.1.0`** 或菜单栏 **`MO → 检查更新…`**，即可在应用内一键下载、验签并自动热更新重启，无需再次手动拖放 DMG。
+3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.2.0`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并重启。
 
 ### 方式二：从源码编译
 
@@ -180,7 +181,7 @@ MO-Clean/
 ├── Sources/
 │   ├── App/                           # 应用入口、GPU 侧边栏、热更新弹窗与全局状态机
 │   ├── Core/
-│   │   ├── AI/                        # 脱敏引擎（含 Mac/iPhone 脱敏载荷）、多模型客户端与 AES-256-GCM 密钥库
+│   │   ├── AI/                        # 官方 Antigravity ACP 客户端、脱敏引擎、多模型客户端与 AES-256-GCM 密钥库
 │   │   ├── Dependencies/              # Homebrew / smartmontools / ollama 全生命周期管理
 │   │   ├── IPhone/                    # 原生 libimobiledevice C 桥接、只读探针、USB 重连容错、评分、清理与诊断日志
 │   │   ├── Models/                    # 体检快照与干预模型
@@ -188,7 +189,8 @@ MO-Clean/
 │   │   ├── Remediation/               # 五道防误删护栏与清理编排引擎
 │   │   ├── SafeRunner/                # 可中断 PTY 执行器与子进程超时/取消防护
 │   │   ├── Scoring/                   # 反焦虑 5 星评分引擎
-│   │   ├── Updates/                   # GitHub Releases 验签无感热更新与 DMG 兜底引擎
+│   │   ├── Testing/                   # 可选回环（127.0.0.1）本地测试模式与 Web 测试面板
+│   │   ├── Updates/                   # 每次启动静默检测、两级更新状态机与 GitHub Releases 验签热更新引擎
 │   │   └── i18n/                      # 8 国语言实时本地化引擎
 │   ├── DesignSystem/                  # Liquid Glass 玻璃质感组件库
 │   └── Features/                      # 9 大独立业务视图模块（含独立 iPhoneCare 页面）
@@ -234,7 +236,7 @@ MO-Clean/
 <details>
 <summary><strong>Q5：下载后的 DMG 会触发 macOS「无法验证开发者」或「已损坏」弹窗吗？</strong></summary>
 
-不会。官方 GitHub Releases 发布的 `MO-Clean-1.1.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
+不会。官方 GitHub Releases 发布的 `MO-Clean-1.2.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
 </details>
 
 <details>
@@ -249,11 +251,23 @@ MO-Clean/
 完全不需要越狱，也无需安装任何外部依赖。MO-Clean 已将签名公证后的 `libimobiledevice 1.4.0` 原生驱动内置于 App 包内，接入数据线解锁并点击「信任此电脑」即可使用。体检阶段 100% 只读，绝不改动手机上的个人照片或聊天记录；电脑端清理均需二次确认，共享文档清理默认先备份至本机 `~/Downloads/MO-iPhone-Backup`。若扫描中途出现 USB 扩展坞闪断，MO-Clean 会自动等待重连并记录脱敏日志至 `~/Library/Logs/MO/iphone-care.log`。
 </details>
 
+<details>
+<summary><strong>Q8：在 MO-Clean 中一键接入本机 Antigravity（Gemini 4 Neon）符合 Google 官方条款吗？</strong></summary>
+
+完全合规。根据 2026 年 12 月 1 日修订版 Google Antigravity 附加服务条款 Section 6，第三方客户端通过官方 **ACP（Agent Client Protocol）** 协议驱动本机未经修改的 `agy` 运行时是明确受支持的方式。MO-Clean 仅启动官方 `agy acp --sandbox` 并强制启用只读 `plan` 模式，**绝不读取或复用任何 OAuth 令牌**，认证与配额扣减完全由本机 Antigravity 自身完成。
+</details>
+
 ---
 
 ## 版本发布记录（Release Notes）
 
 > 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.2.0`（2026-12-13）
+
+- **两级克制启动自动更新 UI**：每次启动自动静默检测 GitHub Releases 并精确统计落后版本数；落后 1 版在左下角展示液态微光高亮胶囊（零弹窗），落后 ≥ 2 版在左下角正上方平滑浮现非模态液态玻璃提示气泡（支持「稍后提醒」按版本记忆退让，绝不遮挡主工作区）。
+- **Google Antigravity 官方合规一键接入（Gemini 4 Neon）**：基于官方 ACP 协议驱动本机未修改 `agy acp --sandbox`（强制 `plan` 只读模式、零接触 OAuth 凭证、支持实时额度展示），Mac 与 iPhone AI 诊断免 Key 一键启用 `Gemini 4 Neon + Extra High`。
+- **AI 接入页左右互斥双模式重构 + 本地测试模式**：将「本机 Antigravity · 免 Key」与「API Key / 本地 Ollama」重构为左右并排互斥切换卡（选中高亮、未选中柔雅置灰、下方单模式配置区）；内置可选本地测试模式（`⌥⌘T` / `--test-mode`）与 `127.0.0.1` Web 测试面板。
 
 ### `v1.1.0`（2026-12-12）
 

@@ -23,6 +23,21 @@ public struct MOApp: App {
                 Button(l10n.t("检查更新…", "Check for Updates…")) {
                     Task { await appState.updater.checkForUpdates(userInitiated: true) }
                 }
+                Divider()
+                Button(
+                    appState.isTestModeActive
+                        ? l10n.t("退出本地测试模式 (重置 Mock)", "Exit Local UI Test Mode (Reset Mocks)")
+                        : l10n.t("开启本地测试模式与 Web 测试面板…", "Enable Local UI Test Mode & Web Panel…")
+                ) {
+                    appState.toggleTestMode(openBrowser: true)
+                }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+
+                if appState.isTestModeActive {
+                    Button(l10n.t("打开本地 Web 测试面板 (127.0.0.1)", "Open Local Web Test Panel (127.0.0.1)")) {
+                        appState.openTestPanelInBrowser()
+                    }
+                }
             }
         }
     }
@@ -33,15 +48,13 @@ public struct MORootView: View {
     @Environment(LocalizationManager.self) private var l10n
     @Environment(\.colorScheme) private var scheme
 
-    @State private var isSidebarVisible: Bool = true
     @State private var hoveredSection: MOSection? = nil
     @State private var sidebarToggleHovered: Bool = false
-    @State private var versionHovered: Bool = false
 
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
     }
 
     public var body: some View {
@@ -103,10 +116,11 @@ public struct MORootView: View {
                 // and immune to macOS List(.sidebar) safeAreaInset row-disappearing bugs)
                 sidebarPanel
                     .frame(width: sidebarWidth)
-                    .offset(x: isSidebarVisible ? 0 : -sidebarWidth)
-                    .frame(width: isSidebarVisible ? sidebarWidth : 0, alignment: .leading)
+                    .offset(x: state.isSidebarVisible ? 0 : -sidebarWidth)
+                    .frame(width: state.isSidebarVisible ? sidebarWidth : 0, alignment: .leading)
                     .clipped()
-                    .allowsHitTesting(isSidebarVisible)
+                    .allowsHitTesting(state.isSidebarVisible)
+                    .animation(.snappy(duration: 0.24, extraBounce: 0.0), value: state.isSidebarVisible)
 
                 // Detail Area with Unified Top Bar
                 VStack(spacing: 0) {
@@ -201,40 +215,55 @@ public struct MORootView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
 
-            // Subtle Bottom-Left App Version Stamp (Click to Check for Updates) + Powered by EZmodel Credit
+            // Bottom-Left Two-Tier Update Indicator + Powered by EZmodel Credit
             HStack(alignment: .bottom, spacing: 6) {
-                Button {
-                    Task { await state.updater.checkForUpdates(userInitiated: true) }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("MO v\(appVersionString)")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(versionHovered || state.updater.hasAvailableUpdate ? MOTheme.sky : Color.secondary.opacity(0.68))
-                        if state.updater.hasAvailableUpdate {
-                            Circle()
-                                .fill(MOTheme.emerald)
-                                .frame(width: 6, height: 6)
-                        }
-                    }
-                    .fixedSize()
-                    .contentShape(Rectangle())
+                BottomLeftUpdatePill(
+                    appVersion: appVersionString,
+                    tier: state.updater.reminderTier,
+                    latestVersion: state.updater.availableRelease?.version,
+                    versionsBehind: state.updater.versionsBehindCount
+                ) {
+                    state.updater.openUpdateSheetForAvailableOrCheck()
                 }
-                .buttonStyle(.plain)
-                .onHover { versionHovered = $0 }
-                .help(
-                    state.updater.hasAvailableUpdate
-                        ? l10n.t("发现新版本 v\(state.updater.availableRelease?.version ?? "") · 点击立即热更新", "New version v\(state.updater.availableRelease?.version ?? "") available · Click to update")
-                        : l10n.t("点击检查在线更新 (GitHub Releases)", "Click to check for updates (GitHub Releases)")
-                )
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
 
                 EZmodelPoweredByFooter()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
         .frame(maxHeight: .infinity)
+        .overlay(alignment: .bottomLeading) {
+            if state.hasCompletedIntroVideo,
+               state.updater.reminderTier == .tier2Bubble,
+               let release = state.updater.availableRelease {
+                Tier2UpdateCalloutBubble(
+                    currentVersion: appVersionString,
+                    latestVersion: release.version,
+                    versionsBehind: state.updater.versionsBehindCount,
+                    onUpdateNow: {
+                        state.updater.openUpdateSheetForAvailableOrCheck()
+                    },
+                    onDismiss: {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            state.updater.dismissTier2Bubble()
+                        }
+                    }
+                )
+                .padding(.leading, 12)
+                .padding(.bottom, 42)
+                .transition(
+                    .asymmetric(
+                        insertion: .move(edge: .bottom)
+                            .combined(with: .opacity)
+                            .combined(with: .scale(scale: 0.96, anchor: .bottomLeading)),
+                        removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading))
+                    )
+                )
+            }
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.84), value: state.updater.reminderTier)
         .background {
             Rectangle()
                 .fill(
@@ -315,7 +344,7 @@ public struct MORootView: View {
             // Fluid Sidebar Toggle Button (shifts cleanly beside macOS traffic lights when collapsed)
             Button {
                 withAnimation(.snappy(duration: 0.24, extraBounce: 0.0)) {
-                    isSidebarVisible.toggle()
+                    state.isSidebarVisible.toggle()
                 }
             } label: {
                 Image(systemName: "sidebar.left")
@@ -334,12 +363,50 @@ public struct MORootView: View {
             .buttonStyle(.plain)
             .keyboardShortcut("s", modifiers: [.command, .option])
             .onHover { sidebarToggleHovered = $0 }
-            .help(isSidebarVisible ? l10n.t("隐藏侧边栏 (⌥⌘S)", "Hide Sidebar (⌥⌘S)") : l10n.t("展开侧边栏 (⌥⌘S)", "Show Sidebar (⌥⌘S)"))
-            .padding(.leading, isSidebarVisible ? 16 : 82)
+            .help(state.isSidebarVisible ? l10n.t("隐藏侧边栏 (⌥⌘S)", "Hide Sidebar (⌥⌘S)") : l10n.t("展开侧边栏 (⌥⌘S)", "Show Sidebar (⌥⌘S)"))
+            .padding(.leading, state.isSidebarVisible ? 16 : 82)
 
             // Full-width native macOS window drag region across empty top bar space
             WindowDragRegion()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Active Local UI Test Mode Badge (only visible when user explicitly enabled --test-mode or ⌥⌘T)
+            if state.isTestModeActive {
+                HStack(spacing: 6) {
+                    Button {
+                        state.openTestPanelInBrowser()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(MOTheme.gold)
+                                .frame(width: 6, height: 6)
+                            Text("TEST :\(String(state.testServerPort))")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(MOTheme.gold)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(MOTheme.gold.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().strokeBorder(MOTheme.gold.opacity(0.45), lineWidth: 0.9))
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.t("打开本地 Web 测试面板 (http://127.0.0.1:\(state.testServerPort))", "Open Local Web Test Panel"))
+
+                    Button {
+                        state.stopTestMode()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .background(Color.primary.opacity(0.06), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.t("退出测试模式并还原真实状态", "Exit Test Mode & Reset Mocks"))
+                }
+            }
 
             // Independent Language Selector Pill (own tooltip, zero fusion)
             languageToolbarMenu
@@ -741,6 +808,327 @@ private struct AppUpdateSheet: View {
             }
             .padding(.top, 2)
         }
+    }
+}
+
+/// Tier 1 & Tier 2 bottom-left version indicator with exquisite Liquid Shimmer highlight and gentle breathing pulse.
+private struct BottomLeftUpdatePill: View {
+    let appVersion: String
+    let tier: UpdateReminderTier
+    let latestVersion: String?
+    let versionsBehind: Int
+    let onTap: () -> Void
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var isHovered: Bool = false
+    @State private var breathe: Bool = false
+    @State private var shimmerOffset: CGFloat = -1.2
+
+    private var isHighlighted: Bool {
+        tier != .none
+    }
+
+    private var isTier2: Bool {
+        tier == .tier2Bubble
+    }
+
+    private var pillGradient: LinearGradient {
+        if isTier2 {
+            return LinearGradient(
+                colors: scheme == .dark
+                    ? [MOTheme.gold.opacity(0.32), MOTheme.emerald.opacity(0.28)]
+                    : [MOTheme.gold.opacity(0.22), MOTheme.emerald.opacity(0.18)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: scheme == .dark
+                ? [MOTheme.emerald.opacity(0.30), MOTheme.sky.opacity(0.28)]
+                : [MOTheme.emerald.opacity(0.18), MOTheme.sky.opacity(0.16)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var borderGradient: LinearGradient {
+        if isTier2 {
+            return LinearGradient(
+                colors: [MOTheme.gold.opacity(isHovered ? 0.92 : 0.72), MOTheme.emerald.opacity(isHovered ? 0.85 : 0.55)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [MOTheme.emerald.opacity(isHovered ? 0.92 : 0.68), MOTheme.sky.opacity(isHovered ? 0.92 : 0.62)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var accentTint: Color {
+        if isTier2 {
+            return scheme == .dark ? Color(red: 1.0, green: 0.84, blue: 0.36) : Color(red: 0.72, green: 0.44, blue: 0.02)
+        }
+        return scheme == .dark ? Color(red: 0.34, green: 0.94, blue: 0.76) : Color(red: 0.04, green: 0.50, blue: 0.42)
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            if isHighlighted, let latest = latestVersion {
+                HStack(spacing: 4.5) {
+                    ZStack {
+                        Circle()
+                            .fill((isTier2 ? MOTheme.gold : MOTheme.emerald).opacity(breathe ? 0.38 : 0.12))
+                            .frame(width: 9.5, height: 9.5)
+                            .scaleEffect(breathe ? 1.28 : 0.85)
+                        Circle()
+                            .fill(isTier2 ? MOTheme.gold : MOTheme.emerald)
+                            .frame(width: 5.5, height: 5.5)
+                    }
+
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(isTier2 ? MOTheme.gold : MOTheme.emerald)
+
+                    Text("v\(latest)")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(accentTint)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(pillGradient)
+                        .overlay(
+                            // Single-shot restrained 45-degree specular glass shimmer on reveal
+                            GeometryReader { geo in
+                                LinearGradient(
+                                    colors: [.clear, Color.white.opacity(scheme == .dark ? 0.34 : 0.65), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: geo.size.width * 0.55)
+                                .rotationEffect(.degrees(22))
+                                .offset(x: shimmerOffset * geo.size.width)
+                            }
+                            .clipShape(Capsule())
+                        )
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(borderGradient, lineWidth: isHovered ? 1.25 : 1.0)
+                )
+                .shadow(
+                    color: (isTier2 ? MOTheme.gold : MOTheme.emerald).opacity(isHovered ? 0.34 : 0.20),
+                    radius: isHovered ? 9 : 6,
+                    x: 0,
+                    y: 2
+                )
+                .scaleEffect(isHovered ? 1.035 : 1.0)
+                .fixedSize()
+                .contentShape(Capsule())
+            } else {
+                HStack(spacing: 4) {
+                    Text("MO v\(appVersion)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(isHovered ? MOTheme.sky : Color.secondary.opacity(0.68))
+                }
+                .padding(.vertical, 3)
+                .fixedSize()
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.16), value: isHovered)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: tier)
+        .onHover { hovering in
+            if hovering != isHovered {
+                isHovered = hovering
+                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+        }
+        .onDisappear {
+            if isHovered {
+                isHovered = false
+                NSCursor.pop()
+            }
+        }
+        .onAppear {
+            if isHighlighted { triggerEntranceShimmerAndBreathe() }
+        }
+        .onChange(of: tier) { _, newTier in
+            if newTier != .none {
+                triggerEntranceShimmerAndBreathe()
+            } else {
+                breathe = false
+            }
+        }
+        .help(helpTooltip)
+    }
+
+    private var helpTooltip: String {
+        if let latest = latestVersion, isHighlighted {
+            return l10n.t(
+                "发现新版本 v\(latest)（已落后 \(versionsBehind) 个版本，当前 v\(appVersion)）· 点击一键无感热更新",
+                "New version v\(latest) available (\(versionsBehind) release(s) ahead of v\(appVersion)) · Click to update"
+            )
+        }
+        return l10n.t("当前版本 v\(appVersion) · 点击检查在线更新 (GitHub Releases)", "Current v\(appVersion) · Click to check for updates (GitHub Releases)")
+    }
+
+    private func triggerEntranceShimmerAndBreathe() {
+        shimmerOffset = -1.2
+        withAnimation(.easeInOut(duration: 0.95).delay(0.18)) {
+            shimmerOffset = 1.6
+        }
+        withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+            breathe = true
+        }
+    }
+}
+
+/// Tier 2 restrained non-modal Liquid Glass callout bubble anchored directly above the bottom-left pill.
+/// Only appears when >= 2 published releases behind; never steals focus or obscures the main workspace.
+private struct Tier2UpdateCalloutBubble: View {
+    let currentVersion: String
+    let latestVersion: String
+    let versionsBehind: Int
+    let onUpdateNow: () -> Void
+    let onDismiss: () -> Void
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 6) {
+                    ZStack {
+                        Circle()
+                            .fill(MOTheme.gold.opacity(scheme == .dark ? 0.24 : 0.18))
+                            .frame(width: 22, height: 22)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(MOTheme.gold)
+                    }
+
+                    Text(l10n.t("已有 \(versionsBehind) 个新版本可用", "\(versionsBehind) Updates Available"))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(Color.primary.opacity(0.06), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.t("稍后提醒", "Remind me later"))
+                }
+
+                Text(l10n.t(
+                    "当前 v\(currentVersion) → 最新 v\(latestVersion)，升级即可体验最新功能与安全修复。",
+                    "v\(currentVersion) → v\(latestVersion). Update now for the latest features and fixes."
+                ))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    Button(action: onUpdateNow) {
+                        Label(l10n.t("立即查看更新", "View Update"), systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(MOTheme.accentGradient, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onDismiss) {
+                        Text(l10n.t("稍后提醒", "Later"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 1)
+            }
+            .padding(12)
+            .frame(width: 220, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: scheme == .dark
+                                ? [Color(red: 0.145, green: 0.185, blue: 0.258).opacity(0.97), Color(red: 0.105, green: 0.135, blue: 0.195).opacity(0.96)]
+                                : [Color.white.opacity(0.96), Color(red: 0.962, green: 0.980, blue: 0.996).opacity(0.95)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                MOTheme.gold.opacity(scheme == .dark ? 0.52 : 0.45),
+                                MOTheme.emerald.opacity(scheme == .dark ? 0.42 : 0.34),
+                                Color.white.opacity(scheme == .dark ? 0.14 : 0.80)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.05
+                    )
+            )
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.42 : 0.14), radius: 16, x: 0, y: 6)
+
+            // Precision anchored downward pointer aiming at the bottom-left update pill
+            CalloutTailShape()
+                .fill(scheme == .dark ? Color(red: 0.112, green: 0.145, blue: 0.208).opacity(0.96) : Color(red: 0.968, green: 0.984, blue: 0.996).opacity(0.95))
+                .frame(width: 14, height: 7)
+                .overlay(
+                    CalloutTailStrokeShape()
+                        .stroke(MOTheme.emerald.opacity(scheme == .dark ? 0.42 : 0.34), lineWidth: 1)
+                )
+                .padding(.leading, 26)
+                .offset(y: -1)
+        }
+    }
+}
+
+private struct CalloutTailShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct CalloutTailStrokeShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return p
     }
 }
 

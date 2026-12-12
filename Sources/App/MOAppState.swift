@@ -8,6 +8,7 @@ import Darwin
 public final class MOAppState {
     // Navigation & UI
     public var selectedSection: MOSection = .onboarding
+    public var isSidebarVisible: Bool = true
     public var selectedAuditTab: AuditSubTab = .hardware
     public var selectedWorkbenchItemID: String?
 
@@ -156,13 +157,197 @@ public final class MOAppState {
     private var userCancelledIPhoneScan: Bool = false
     private var activeIPhoneScanUDID: String?
 
+    // Compliant Google Antigravity Local ACP State
+    public var antigravityStatus: AntigravityConnectionStatus = .unknown
+    public var isAntigravityMocked: Bool = false
+    /// Remembers the user's most recently used API / Ollama provider so toggling between
+    /// "Local Antigravity (ACP)" and "API Key / Ollama" restores their exact API provider seamlessly.
+    public var lastAPIProvider: LLMProviderType = .gemini {
+        didSet {
+            if !isRestoringPersistedState && !lastAPIProvider.usesLocalACPHarness {
+                UserDefaults.standard.set(lastAPIProvider.rawValue, forKey: "mo.llm.lastAPIProvider")
+            }
+        }
+    }
+
+    // Local UI Test Mode & Loopback Web Test Panel (Off by default; opt-in via --test-mode or ⌥⌘T)
+    public var isTestModeActive: Bool = false
+    public var testServerPort: UInt16 = 19820
+    public var testPanelError: String? = nil
+    private var testHarnessServer: MOTestHarnessServer? = nil
+
+    public var testPanelURL: URL {
+        URL(string: "http://127.0.0.1:\(testServerPort)/")!
+    }
+
     public init() {
         loadPersistedState()
         Task {
             await refreshReadiness()
         }
+        Task {
+            await refreshAntigravityStatus()
+        }
         startIPhoneMonitoring()
         updater.scheduleSilentStartupCheck()
+        checkLaunchTestModeArguments()
+    }
+
+    // MARK: - Compliant Google Antigravity (Official ACP) Lifecycle
+
+    public func refreshAntigravityStatus(force: Bool = false) async {
+        if isAntigravityMocked && !force { return }
+        if force { isAntigravityMocked = false }
+
+        guard let bin = AntigravityACPClient.findAGYBinaryPath() else {
+            antigravityStatus = .notInstalled
+            return
+        }
+        antigravityStatus = .connecting(binaryPath: bin)
+        let probed = await AntigravityACPClient.shared.probeAndAuthenticate(timeout: 20)
+        // Guard in case test mode injected a mock while probe was in flight
+        if isAntigravityMocked && !force { return }
+        antigravityStatus = probed
+
+        if case .ready(let info) = probed, llmConfig.provider == .antigravityACP {
+            if !info.availableModels.isEmpty {
+                fetchedModels = info.availableModels
+            }
+            verifiedConnectionSignature = connectionSignature(apiKey: "")
+        }
+    }
+
+    public func connectAntigravityNeonPreset() async {
+        let l10n = LocalizationManager.shared
+        // If tester has mocked a ready Antigravity state in Test Mode, switch cleanly without clobbering the mock
+        if isAntigravityMocked, case .ready(let info) = antigravityStatus {
+            switchLLMProvider(to: .antigravityACP)
+            llmConfig.model = "gemini-4-neon"
+            llmConfig.reasoningEffort = .extraHigh
+            fetchedModels = info.availableModels
+            verifiedConnectionSignature = connectionSignature(apiKey: "")
+            aiConnectionStatus = l10n.t(
+                "✓ 已通过官方 ACP 接入 Antigravity（\(info.tierName) · gemini-4-neon · Extra High ★）",
+                "✓ Connected via Official Antigravity ACP (\(info.tierName) · gemini-4-neon · Extra High ★)"
+            )
+            return
+        }
+
+        isAntigravityMocked = false
+        // Always switch active mode to Antigravity so the Left Card highlights immediately
+        // and the dedicated Antigravity panel underneath shows exact ready / login / install guidance.
+        switchLLMProvider(to: .antigravityACP)
+        llmConfig.model = "gemini-4-neon"
+        llmConfig.reasoningEffort = .extraHigh
+
+        guard let bin = AntigravityACPClient.findAGYBinaryPath() else {
+            antigravityStatus = .notInstalled
+            verifiedConnectionSignature = ""
+            aiConnectionStatus = nil
+            return
+        }
+
+        antigravityStatus = .connecting(binaryPath: bin)
+        aiConnectionStatus = l10n.t("正在通过官方 ACP 协议握手本机 Antigravity…", "Connecting to local Antigravity via official ACP…")
+
+        let probed = await AntigravityACPClient.shared.probeAndAuthenticate(timeout: 22)
+        antigravityStatus = probed
+
+        switch probed {
+        case .ready(let info):
+            fetchedModels = info.availableModels
+            if !info.availableModels.contains("gemini-4-neon"), let first = info.availableModels.first {
+                llmConfig.model = first
+            }
+            verifiedConnectionSignature = connectionSignature(apiKey: "")
+            aiConnectionStatus = l10n.t(
+                "✓ 已通过官方 ACP 接入 Antigravity（\(info.tierName) · \(llmConfig.model) · \(llmConfig.reasoningEffort.shortLabel)）",
+                "✓ Connected via Official Antigravity ACP (\(info.tierName) · \(llmConfig.model) · \(llmConfig.reasoningEffort.shortLabel))"
+            )
+        case .notAuthenticated:
+            verifiedConnectionSignature = ""
+            aiConnectionStatus = l10n.t(
+                "⚠ 本机 Antigravity 尚未登录，请点击上方「打开终端登录 (agy login)」后重试。",
+                "⚠ Antigravity is not signed in. Click Sign In (agy login) above and retry."
+            )
+        case .error(_, let msg):
+            verifiedConnectionSignature = ""
+            aiConnectionStatus = "⚠ \(msg)"
+        case .notInstalled:
+            verifiedConnectionSignature = ""
+            aiConnectionStatus = l10n.t("⚠ 未检测到本机 Antigravity CLI（agy）。", "⚠ Antigravity CLI (agy) not found.")
+        default:
+            break
+        }
+    }
+
+    public func openAntigravityTerminalLogin() {
+        AntigravityACPClient.launchOfficialTerminalLogin(binaryPath: antigravityStatus.binaryPath)
+    }
+
+    // MARK: - Local UI Test Mode & Loopback Web Test Panel
+
+    private func checkLaunchTestModeArguments() {
+        let args = CommandLine.arguments
+        let envFlag = ProcessInfo.processInfo.environment["MO_TEST_MODE"] == "1"
+        guard envFlag || args.contains("--test-mode") else { return }
+
+        if let portArg = args.first(where: { $0.hasPrefix("--test-port=") }),
+           let parsed = UInt16(portArg.replacingOccurrences(of: "--test-port=", with: "")),
+           parsed >= 1024 {
+            testServerPort = parsed
+        }
+        startTestMode(openBrowser: false)
+    }
+
+    public func startTestMode(openBrowser: Bool = true) {
+        if isTestModeActive, testHarnessServer != nil {
+            if openBrowser { openTestPanelInBrowser() }
+            return
+        }
+        let server = MOTestHarnessServer(port: testServerPort, appState: self)
+        do {
+            try server.start()
+            testHarnessServer = server
+            isTestModeActive = true
+            testPanelError = nil
+            if openBrowser {
+                openTestPanelInBrowser()
+            }
+        } catch {
+            testPanelError = error.localizedDescription
+            isTestModeActive = false
+        }
+    }
+
+    public func stopTestMode() {
+        testHarnessServer?.stop()
+        testHarnessServer = nil
+        isTestModeActive = false
+        testPanelError = nil
+        resetAllTestMocks()
+    }
+
+    public func toggleTestMode(openBrowser: Bool = true) {
+        if isTestModeActive {
+            stopTestMode()
+        } else {
+            startTestMode(openBrowser: openBrowser)
+        }
+    }
+
+    public func openTestPanelInBrowser() {
+        NSWorkspace.shared.open(testPanelURL)
+    }
+
+    public func resetAllTestMocks() {
+        updater.clearMockUpdateState()
+        isAntigravityMocked = false
+        isSidebarVisible = true
+        Task {
+            await refreshAntigravityStatus(force: true)
+            await updater.checkForUpdates(userInitiated: false)
+        }
     }
 
     // MARK: - Readiness & Full Dependency Lifecycle Management
@@ -386,12 +571,28 @@ public final class MOAppState {
         brewRunner.cancel()
     }
 
-    public func applyRecommendedGeminiNeonPreset() {
-        if llmConfig.provider != .gemini && llmConfig.provider != .uTokenMe {
-            switchLLMProvider(to: .gemini)
+    public func selectAIModeAntigravity() async {
+        await connectAntigravityNeonPreset()
+    }
+
+    public func selectAIModeAPI() {
+        let target: LLMProviderType = lastAPIProvider.usesLocalACPHarness ? .gemini : lastAPIProvider
+        if llmConfig.provider.usesLocalACPHarness {
+            switchLLMProvider(to: target)
         }
-        llmConfig.model = "gemini-4-neon"
-        llmConfig.reasoningEffort = .extraHigh
+    }
+
+    public func applyRecommendedGeminiNeonPreset() {
+        if llmConfig.provider == .antigravityACP {
+            llmConfig.model = "gemini-4-neon"
+            llmConfig.reasoningEffort = .extraHigh
+        } else {
+            if llmConfig.provider != .gemini && llmConfig.provider != .uTokenMe {
+                switchLLMProvider(to: .gemini)
+            }
+            llmConfig.model = "gemini-4-neon"
+            llmConfig.reasoningEffort = .extraHigh
+        }
         fetchModelsStatus = LocalizationManager.shared.t(
             "已应用推荐配置：Gemini 4 Neon + Extra High 推理强度",
             "Applied recommended preset: Gemini 4 Neon + Extra High reasoning"
@@ -413,8 +614,16 @@ public final class MOAppState {
 
     public func switchLLMProvider(to provider: LLMProviderType) {
         guard provider.isAvailable else { return }
+        let outgoing = llmConfig.provider
         // 1. Persist outgoing provider's settings cleanly BEFORE changing llmConfig.provider
         saveCurrentProviderProfile()
+
+        if outgoing == .antigravityACP && provider != .antigravityACP {
+            Task { await AntigravityACPClient.shared.shutdown() }
+        }
+        if !provider.usesLocalACPHarness {
+            lastAPIProvider = provider
+        }
 
         // 2. Atomically switch provider + baseURL + model + fetchedModels with persistence suppressed
         //    so llmConfig.didSet never overwrites the incoming provider with the outgoing provider's Base URL.
@@ -439,6 +648,10 @@ public final class MOAppState {
         saveCurrentProviderProfile()
         fetchModelsStatus = nil
         aiConnectionStatus = nil
+
+        if provider == .antigravityACP && antigravityStatus == .unknown && !isAntigravityMocked {
+            Task { await refreshAntigravityStatus() }
+        }
     }
 
     public func clearCurrentAIConfig() {
@@ -509,6 +722,10 @@ public final class MOAppState {
         isTestingAIConnection = true
         aiConnectionStatus = l10n.t("正在验证模型连通性与推理参数...", "Testing model connectivity & reasoning config...")
         do {
+            if llmConfig.provider == .antigravityACP && !isAntigravityMocked {
+                let probed = await AntigravityACPClient.shared.probeAndAuthenticate(timeout: 20)
+                antigravityStatus = probed
+            }
             let res = try await LLMClient.analyze(
                 config: llmConfig,
                 apiKey: trimmedKey,
@@ -1531,10 +1748,18 @@ public final class MOAppState {
             }
             providerProfiles = decoded
         }
+        if let savedLastRaw = UserDefaults.standard.string(forKey: "mo.llm.lastAPIProvider"),
+           let savedLast = LLMProviderType(rawValue: savedLastRaw),
+           !savedLast.usesLocalACPHarness {
+            lastAPIProvider = savedLast
+        }
         if let data = UserDefaults.standard.data(forKey: "mo.llmconfig"),
            var decoded = try? JSONDecoder().decode(LLMConfiguration.self, from: data) {
             decoded.baseURL = sanitizedBaseURL(decoded.baseURL, for: decoded.provider)
             llmConfig = decoded
+            if !decoded.provider.usesLocalACPHarness {
+                lastAPIProvider = decoded.provider
+            }
             if let savedProfile = providerProfiles[decoded.provider.rawValue] {
                 fetchedModels = savedProfile.fetchedModels
             }
@@ -1641,6 +1866,9 @@ public final class MOAppState {
     }
 
     public var isAIConfiguredForIPhone: Bool {
+        if llmConfig.provider == .antigravityACP {
+            return antigravityStatus.isReady
+        }
         if !llmConfig.provider.requiresAPIKey { return true }
         return !KeychainStore.loadAPIKey(for: llmConfig.provider).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

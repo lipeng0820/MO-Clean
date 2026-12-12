@@ -1501,6 +1501,23 @@ public struct IPhoneCareView: View {
                         Text("⚠ \(err)").font(.caption).foregroundStyle(MOTheme.coral)
                     }
 
+                    if !state.isAIConfiguredForIPhone || state.llmConfig.provider == .antigravityACP {
+                        AntigravityQuickConnectCard(
+                            status: state.antigravityStatus,
+                            isActiveProvider: state.llmConfig.provider == .antigravityACP,
+                            currentModel: state.llmConfig.model,
+                            onConnectNeon: {
+                                Task { await state.connectAntigravityNeonPreset() }
+                            },
+                            onRefreshStatus: {
+                                Task { await state.refreshAntigravityStatus(force: true) }
+                            },
+                            onOpenTerminalLogin: {
+                                state.openAntigravityTerminalLogin()
+                            }
+                        )
+                    }
+
                     if state.showIPhoneAIPayloadPreview {
                         let json = PrivacyRedactor.buildRedactedIPhoneAuditJSON(
                             from: snap,

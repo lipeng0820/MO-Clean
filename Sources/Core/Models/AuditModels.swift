@@ -441,9 +441,11 @@ public enum LLMAPIProtocol: String, Sendable {
     case geminiNative
     case anthropicNative
     case ollamaNative
+    case antigravityACP
 }
 
 public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendable {
+    case antigravityACP = "Antigravity (ACP)"
     case gemini = "Google Gemini"
     case uTokenMe = "uToken.me"
     case openai = "OpenAI / Compatible"
@@ -456,6 +458,7 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
     /// Clean protocol dispatch so adding new third-party OpenAI-compatible platforms requires zero client duplication.
     public var apiProtocol: LLMAPIProtocol {
         switch self {
+        case .antigravityACP: return .antigravityACP
         case .gemini: return .geminiNative
         case .uTokenMe, .openai, .openrouter: return .openAICompatible
         case .ollama: return .ollamaNative
@@ -470,6 +473,8 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
 
     public func menuTitle(_ isChinese: Bool) -> String {
         switch self {
+        case .antigravityACP:
+            return isChinese ? "Antigravity（本机官方 ACP · 免填 Key）" : "Antigravity (Local Official ACP)"
         case .uTokenMe:
             return isChinese ? "uToken.me（第三方聚合）" : "uToken.me (3rd-Party Gateway)"
         case .anthropic:
@@ -483,6 +488,7 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var defaultBaseURL: String {
         switch self {
+        case .antigravityACP: return "acp://local/agy"
         case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
         case .uTokenMe: return "https://api.utoken.me/v1"
         case .openai: return "https://api.openai.com/v1"
@@ -494,6 +500,7 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var defaultModel: String {
         switch self {
+        case .antigravityACP: return "gemini-4-neon"
         case .gemini: return "gemini-4-neon"
         case .uTokenMe: return "gemini-4-neon"
         case .openai: return "gemini-4-neon"
@@ -505,17 +512,27 @@ public enum LLMProviderType: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var officialWebsiteURL: URL? {
         switch self {
-        case .gemini:     return URL(string: "https://aistudio.google.com/apikey")
-        case .uTokenMe:   return URL(string: "https://www.utoken.me/sign-up?aff=j7Rn")
-        case .openai:     return URL(string: "https://platform.openai.com/api-keys")
-        case .openrouter: return URL(string: "https://openrouter.ai/keys")
-        case .ollama:     return URL(string: "https://ollama.com")
-        case .anthropic:  return URL(string: "https://console.anthropic.com")
+        case .antigravityACP: return URL(string: "https://antigravity.google")
+        case .gemini:         return URL(string: "https://aistudio.google.com/apikey")
+        case .uTokenMe:       return URL(string: "https://www.utoken.me/sign-up?aff=j7Rn")
+        case .openai:         return URL(string: "https://platform.openai.com/api-keys")
+        case .openrouter:     return URL(string: "https://openrouter.ai/keys")
+        case .ollama:         return URL(string: "https://ollama.com")
+        case .anthropic:      return URL(string: "https://console.anthropic.com")
         }
     }
 
     public var requiresAPIKey: Bool {
-        self != .ollama
+        self != .ollama && self != .antigravityACP
+    }
+
+    public var usesLocalACPHarness: Bool {
+        self == .antigravityACP
+    }
+
+    /// Standard API Key & Local Ollama providers (excludes Antigravity ACP, which has its own dedicated mode card).
+    public static var apiAndOllamaProviders: [LLMProviderType] {
+        allCases.filter { !$0.usesLocalACPHarness }
     }
 }
 

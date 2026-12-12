@@ -42,6 +42,8 @@
 		AA110003BB220003CC330003 /* IPhoneDiagnosticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA110003BB220003CC330013 /* IPhoneDiagnosticsService.swift */; };
 		AA110004BB220004CC330004 /* IPhoneScoringAndCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA110004BB220004CC330014 /* IPhoneScoringAndCleanup.swift */; };
 		AA110005BB220005CC330005 /* IPhoneCareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA110005BB220005CC330015 /* IPhoneCareView.swift */; };
+		AA110006BB220006CC330006 /* AntigravityACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA110006BB220006CC330016 /* AntigravityACPClient.swift */; };
+		AA110007BB220007CC330007 /* MOTestHarnessServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA110007BB220007CC330017 /* MOTestHarnessServer.swift */; };
 		F6893E453C1D125188116467 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B19DC1D09445F20629D3D816 /* Assets.xcassets */; };
 		A7E21F0C8D493B2A10E4C912 /* MO_Intro_10s.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B8D42E1A9C304F5B21F5DA23 /* MO_Intro_10s.mp4 */; };
 /* End PBXBuildFile section */
@@ -82,6 +84,8 @@
 		AA110003BB220003CC330013 /* IPhoneDiagnosticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IPhoneDiagnosticsService.swift"; path = "Sources/Core/IPhone/IPhoneDiagnosticsService.swift"; sourceTree = "<group>"; };
 		AA110004BB220004CC330014 /* IPhoneScoringAndCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IPhoneScoringAndCleanup.swift"; path = "Sources/Core/IPhone/IPhoneScoringAndCleanup.swift"; sourceTree = "<group>"; };
 		AA110005BB220005CC330015 /* IPhoneCareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IPhoneCareView.swift"; path = "Sources/Features/IPhoneCare/IPhoneCareView.swift"; sourceTree = "<group>"; };
+		AA110006BB220006CC330016 /* AntigravityACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AntigravityACPClient.swift"; path = "Sources/Core/AI/AntigravityACPClient.swift"; sourceTree = "<group>"; };
+		AA110007BB220007CC330017 /* MOTestHarnessServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MOTestHarnessServer.swift"; path = "Sources/Core/Testing/MOTestHarnessServer.swift"; sourceTree = "<group>"; };
 		B19DC1D09445F20629D3D816 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		635DF1D21460651EB84A228C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Resources/Info.plist; sourceTree = "<group>"; };
 		08F075FA0E3452D2FE3A5868 /* MO.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = MO.entitlements; path = Resources/MO.entitlements; sourceTree = "<group>"; };
@@ -147,6 +151,8 @@
 				AA110003BB220003CC330013 /* IPhoneDiagnosticsService.swift */,
 				AA110004BB220004CC330014 /* IPhoneScoringAndCleanup.swift */,
 				AA110005BB220005CC330015 /* IPhoneCareView.swift */,
+				AA110006BB220006CC330016 /* AntigravityACPClient.swift */,
+				AA110007BB220007CC330017 /* MOTestHarnessServer.swift */,
 			);
 			name = Sources;
 			sourceTree = "<group>";
@@ -294,6 +300,8 @@
 				AA110003BB220003CC330003 /* IPhoneDiagnosticsService.swift in Sources */,
 				AA110004BB220004CC330004 /* IPhoneScoringAndCleanup.swift in Sources */,
 				AA110005BB220005CC330005 /* IPhoneCareView.swift in Sources */,
+				AA110006BB220006CC330006 /* AntigravityACPClient.swift in Sources */,
+				AA110007BB220007CC330007 /* MOTestHarnessServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -344,7 +352,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -360,7 +368,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor/libimobiledevice/lib",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-limobiledevice-1.0",
@@ -381,7 +389,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -397,7 +405,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor/libimobiledevice/lib",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-limobiledevice-1.0",

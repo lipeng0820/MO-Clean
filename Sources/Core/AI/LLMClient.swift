@@ -50,6 +50,10 @@ public enum LLMClient {
         }
 
         switch config.provider.apiProtocol {
+        case .antigravityACP:
+            let models = try await AntigravityACPClient.shared.fetchModels()
+            return prioritizeRecommended(models)
+
         case .ollamaNative:
             let local = await detectLocalOllamaModels(baseURL: base)
             if local.isEmpty {
@@ -149,6 +153,14 @@ public enum LLMClient {
         let timeout = TimeInterval(max(20, config.requestTimeoutSeconds))
 
         switch config.provider.apiProtocol {
+        case .antigravityACP:
+            return try await AntigravityACPClient.shared.analyze(
+                model: config.model,
+                effort: config.reasoningEffort,
+                timeout: timeout,
+                systemPrompt: systemPrompt,
+                userPrompt: userPrompt
+            )
         case .openAICompatible:
             return try await callOpenAICompatible(
                 baseURL: config.baseURL,

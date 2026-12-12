@@ -515,146 +515,187 @@ public struct OnboardingView: View {
                     .controlSize(.small)
                 }
 
-                // Recommended Gemini 4 Neon + Extra High Safety Banner (Requirement #3)
-                HStack(alignment: .top, spacing: 12) {
+                // Slim 1-line Recommended Preset Strip
+                HStack(spacing: 8) {
                     Image(systemName: "sparkles.rectangle.stack.fill")
-                        .font(.title3)
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(MOTheme.gold)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(l10n.t("强烈建议优先选用 Gemini 4 Neon 并开启 Extra High 推理强度", "Recommended: Gemini 4 Neon with Extra High Reasoning Effort"))
-                            .font(.subheadline.weight(.semibold))
-                        Text(l10n.t(
-                            "macOS 内核日志关联与防误删可行性研判高度依赖模型的深层推理能力。较弱的模型或低推理强度可能误判系统文件归属并引发不可预知的数据风险。",
-                            "Deep macOS log correlation and safe-deletion verification require top-tier reasoning. Weaker models or low reasoning effort risk misclassifying critical system state."
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
+                    Text(l10n.t(
+                        "推荐 Gemini 4 Neon + Extra High 推理强度，提升底层日志关联与防误删研判准确度。",
+                        "Recommended: Gemini 4 Neon + Extra High reasoning for accurate macOS log & cleanup safety analysis."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    Spacer(minLength: 6)
                     Button(l10n.t("一键套用推荐", "Apply Preset")) {
                         state.applyRecommendedGeminiNeonPreset()
                         reloadDraftAPIKey(for: state.llmConfig.provider)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(MOTheme.gold)
-                    .controlSize(.small)
+                    .controlSize(.mini)
                 }
-                .padding(12)
-                .background(MOTheme.gold.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(MOTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(MOTheme.gold.opacity(0.28), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(MOTheme.gold.opacity(0.22), lineWidth: 0.8)
                 )
 
-                // Prominent Provider Website Onboarding Strip (Guides new users directly to sign up & get API Key)
-                ProviderOfficialWebsiteStrip(
-                    provider: state.llmConfig.provider,
-                    hasAPIKey: !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
+                // Mutually Exclusive Side-by-Side Mode Switcher
+                let apiProvForSummary = state.llmConfig.provider.usesLocalACPHarness ? state.lastAPIProvider : state.llmConfig.provider
+                let apiSavedKeyForSummary = !KeychainStore.loadAPIKey(for: apiProvForSummary).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let apiModelForSummary = state.llmConfig.provider.usesLocalACPHarness
+                    ? (state.providerProfiles[apiProvForSummary.rawValue]?.model ?? apiProvForSummary.defaultModel)
+                    : state.llmConfig.model
 
-                // Structured Clean 2-Column Form Grid
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
-                    GridRow {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(l10n.t("模型提供商", "Provider")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            GlassDropdownMenu(
-                                selection: state.llmConfig.provider,
-                                options: LLMProviderType.allCases,
-                                titleForOption: { $0.menuTitle(l10n.isChinese) },
-                                isOptionDisabled: { !$0.isAvailable }
-                            ) { p in
-                                state.switchLLMProvider(to: p)
-                                reloadDraftAPIKey(for: p)
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            TextField("https://...", text: $bindState.llmConfig.baseURL)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12, design: .monospaced))
-                        }
+                AIConnectionModeSelector(
+                    isAntigravitySelected: state.llmConfig.provider.usesLocalACPHarness,
+                    antigravityStatus: state.antigravityStatus,
+                    apiProvider: apiProvForSummary,
+                    apiHasSavedKey: apiSavedKeyForSummary,
+                    apiModelName: apiModelForSummary,
+                    onSelectAntigravity: {
+                        Task { await state.selectAIModeAntigravity() }
+                    },
+                    onSelectAPI: {
+                        state.selectAIModeAPI()
+                        reloadDraftAPIKey(for: state.llmConfig.provider)
                     }
+                )
 
-                    GridRow {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(state.llmConfig.provider.requiresAPIKey ? l10n.t("API Key（点击保存后持久化 · 启动不弹窗）", "API Key (Saved on Click · Zero Launch Prompt)") : l10n.t("本地服务无需 Key", "Local — No API Key Needed"))
-                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                if hasUnsavedAPIKey {
-                                    Text(l10n.t("未保存", "Unsaved"))
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(MOTheme.amber)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(MOTheme.amber.opacity(0.14), in: Capsule())
-                                }
-                            }
-                            HStack(spacing: 8) {
-                                SecureField(state.llmConfig.provider.requiresAPIKey ? "sk-... / AIza..." : "Ollama Local", text: $apiKeyInput)
-                                    .textFieldStyle(.roundedBorder)
-                                    .disabled(!state.llmConfig.provider.requiresAPIKey)
-                                    .onChange(of: apiKeyInput) { _, _ in
-                                        if hasUnsavedAPIKey {
-                                            keySaveFeedback = nil
-                                        }
-                                    }
-                                if state.llmConfig.provider.requiresAPIKey {
-                                    if hasUnsavedAPIKey {
-                                        Button(l10n.t("保存密钥", "Save Key")) {
-                                            explicitSaveAPIKey()
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(MOTheme.sky)
-                                    } else {
-                                        Button(l10n.t("保存密钥", "Save Key")) {
-                                            explicitSaveAPIKey()
-                                        }
-                                        .buttonStyle(.bordered)
-                                    }
-                                }
-                            }
+                // Single Active Configuration Stage
+                if state.llmConfig.provider.usesLocalACPHarness {
+                    AntigravityActiveConfigPanel(
+                        status: state.antigravityStatus,
+                        model: $bindState.llmConfig.model,
+                        fetchedModels: state.fetchedModels,
+                        isFetchingModels: state.isFetchingModels,
+                        onConnectOrRetry: {
+                            Task { await state.connectAntigravityNeonPreset() }
+                        },
+                        onRefreshStatus: {
+                            Task { await state.refreshAntigravityStatus(force: true) }
+                        },
+                        onFetchModels: {
+                            Task { await state.fetchAvailableModels(apiKey: "") }
+                        },
+                        onOpenTerminalLogin: {
+                            state.openAntigravityTerminalLogin()
                         }
+                    )
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProviderOfficialWebsiteStrip(
+                            provider: state.llmConfig.provider,
+                            hasAPIKey: !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(l10n.t("选择模型（支持拉取列表或手填）", "Model (Fetch List or Type)")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                Spacer()
-                                Button {
-                                    Task {
-                                        await state.fetchAvailableModels(apiKey: apiKeyInput)
-                                        savedAPIKey = KeychainStore.loadAPIKey(for: state.llmConfig.provider)
-                                    }
-                                } label: {
-                                    if state.isFetchingModels {
-                                        ProgressView().controlSize(.mini)
-                                    } else {
-                                        Label(l10n.t("拉取模型列表", "Fetch Models"), systemImage: "arrow.triangle.2.circlepath")
-                                            .font(.caption2.weight(.semibold))
+                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
+                            GridRow {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(l10n.t("模型提供商", "Provider")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    GlassDropdownMenu(
+                                        selection: state.llmConfig.provider,
+                                        options: LLMProviderType.apiAndOllamaProviders,
+                                        titleForOption: { $0.menuTitle(l10n.isChinese) },
+                                        isOptionDisabled: { !$0.isAvailable }
+                                    ) { p in
+                                        state.switchLLMProvider(to: p)
+                                        reloadDraftAPIKey(for: p)
                                     }
                                 }
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(MOTheme.sky)
-                                .disabled(state.isFetchingModels)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    TextField("https://...", text: $bindState.llmConfig.baseURL)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 12, design: .monospaced))
+                                }
                             }
 
-                            HStack(spacing: 8) {
-                                TextField("gemini-4-neon", text: $bindState.llmConfig.model)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12, design: .monospaced))
-
-                                if !state.fetchedModels.isEmpty {
-                                    Menu {
-                                        ForEach(state.fetchedModels.prefix(40), id: \.self) { m in
-                                            Button(m) { state.llmConfig.model = m }
+                            GridRow {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(state.llmConfig.provider.requiresAPIKey ? l10n.t("API Key（点击保存后持久化 · 启动不弹窗）", "API Key (Saved on Click · Zero Launch Prompt)") : l10n.t("本地服务无需 Key", "Local — No API Key Needed"))
+                                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                        if hasUnsavedAPIKey {
+                                            Text(l10n.t("未保存", "Unsaved"))
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(MOTheme.amber)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1)
+                                                .background(MOTheme.amber.opacity(0.14), in: Capsule())
                                         }
-                                    } label: {
-                                        Label(l10n.t("列表 (\(state.fetchedModels.count))", "Pick (\(state.fetchedModels.count))"), systemImage: "chevron.down.circle")
-                                            .font(.caption)
                                     }
-                                    .menuStyle(.borderedButton)
-                                    .fixedSize()
+                                    HStack(spacing: 8) {
+                                        SecureField(state.llmConfig.provider.requiresAPIKey ? "sk-... / AIza..." : "Ollama Local", text: $apiKeyInput)
+                                            .textFieldStyle(.roundedBorder)
+                                            .disabled(!state.llmConfig.provider.requiresAPIKey)
+                                            .onChange(of: apiKeyInput) { _, _ in
+                                                if hasUnsavedAPIKey {
+                                                    keySaveFeedback = nil
+                                                }
+                                            }
+                                        if state.llmConfig.provider.requiresAPIKey {
+                                            if hasUnsavedAPIKey {
+                                                Button(l10n.t("保存密钥", "Save Key")) {
+                                                    explicitSaveAPIKey()
+                                                }
+                                                .buttonStyle(.borderedProminent)
+                                                .tint(MOTheme.sky)
+                                            } else {
+                                                Button(l10n.t("保存密钥", "Save Key")) {
+                                                    explicitSaveAPIKey()
+                                                }
+                                                .buttonStyle(.bordered)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(l10n.t("选择模型（支持拉取列表或手填）", "Model (Fetch List or Type)")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                        Spacer()
+                                        Button {
+                                            Task {
+                                                await state.fetchAvailableModels(apiKey: apiKeyInput)
+                                                savedAPIKey = KeychainStore.loadAPIKey(for: state.llmConfig.provider)
+                                            }
+                                        } label: {
+                                            if state.isFetchingModels {
+                                                ProgressView().controlSize(.mini)
+                                            } else {
+                                                Label(l10n.t("拉取模型列表", "Fetch Models"), systemImage: "arrow.triangle.2.circlepath")
+                                                    .font(.caption2.weight(.semibold))
+                                            }
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .foregroundStyle(MOTheme.sky)
+                                        .disabled(state.isFetchingModels)
+                                    }
+
+                                    HStack(spacing: 8) {
+                                        TextField("gemini-4-neon", text: $bindState.llmConfig.model)
+                                            .textFieldStyle(.roundedBorder)
+                                            .font(.system(size: 12, design: .monospaced))
+
+                                        if !state.fetchedModels.isEmpty {
+                                            Menu {
+                                                ForEach(state.fetchedModels.prefix(40), id: \.self) { m in
+                                                    Button(m) { state.llmConfig.model = m }
+                                                }
+                                            } label: {
+                                                Label(l10n.t("列表 (\(state.fetchedModels.count))", "Pick (\(state.fetchedModels.count))"), systemImage: "chevron.down.circle")
+                                                    .font(.caption)
+                                            }
+                                            .menuStyle(.borderedButton)
+                                            .fixedSize()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -697,17 +738,19 @@ public struct OnboardingView: View {
                         }
                     }
 
-                    Button(role: .destructive) {
-                        state.clearCurrentAIConfig()
-                        apiKeyInput = ""
-                        savedAPIKey = ""
-                        keySaveFeedback = nil
-                    } label: {
-                        Label(l10n.t("清空配置", "Clear Config"), systemImage: "trash")
-                            .font(.caption)
+                    if !state.llmConfig.provider.usesLocalACPHarness {
+                        Button(role: .destructive) {
+                            state.clearCurrentAIConfig()
+                            apiKeyInput = ""
+                            savedAPIKey = ""
+                            keySaveFeedback = nil
+                        } label: {
+                            Label(l10n.t("清空配置", "Clear Config"), systemImage: "trash")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
 
                     Spacer()
                 }
@@ -890,7 +933,7 @@ private struct OnboardingFeedbackBubble: View {
     private static let restingBottomMargin: CGFloat = 22
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
     }
 
     /// Maximum safe upward lift so neither the orb nor the 2 expanded satellite bubbles ever clip off the top edge.

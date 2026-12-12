@@ -63,142 +63,186 @@ public struct AIForensicsView: View {
                             .controlSize(.small)
                         }
 
-                        // Calm Safety Advisory Banner explaining WHY strong model + Extra High matters
-                        HStack(alignment: .top, spacing: 10) {
+                        // Slim 1-line Safety Advisory Strip (keeps focus on mode selection without banner stacking)
+                        HStack(spacing: 8) {
                             Image(systemName: "shield.lefthalf.filled.badge.checkmark")
-                                .font(.title3)
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(MOTheme.gold)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(l10n.t("为什么建议优先使用 Gemini 4 Neon 并开启 Extra High 推理强度？", "Why Gemini 4 Neon + Extra High Reasoning Is Strongly Recommended"))
-                                    .font(.subheadline.weight(.semibold))
-                                Text(l10n.t(
-                                    "底层系统诊断涉及复杂的 macOS 进程树、APFS 快照归属与依赖链判断。能力较弱的模型或过低的推理强度容易产生误判，进而给出不安全的清理建议导致不可预知的数据风险。MO 已针对 Extra High 推理强度做全协议兼容（不支持的网关会自动平滑降级）。",
-                                    "Deep macOS diagnostics involves nuanced process trees, APFS snapshot attribution, and dependency chains. Weaker models or low reasoning effort risk misjudgment and unsafe cleanup recommendations. MO natively supports Extra High reasoning across providers with automatic compatibility fallback."
-                                ))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            }
+                            Text(l10n.t(
+                                "推荐 Gemini 4 Neon + Extra High 推理强度：精准识别 macOS 进程树与快照归属，避免弱模型误判清理风险。",
+                                "Recommended: Gemini 4 Neon + Extra High reasoning to prevent unsafe misjudgment on macOS system trees."
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            Spacer(minLength: 0)
                         }
-                        .padding(12)
-                        .background(MOTheme.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(MOTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(MOTheme.gold.opacity(0.26), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(MOTheme.gold.opacity(0.22), lineWidth: 0.8)
                         )
 
-                        // Prominent Provider Website Onboarding Strip (Guides first-time users directly to sign up & get API Key)
-                        ProviderOfficialWebsiteStrip(
-                            provider: state.llmConfig.provider,
-                            hasAPIKey: !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        )
+                        // Mutually Exclusive Side-by-Side Mode Switcher (Active = Luminous, Inactive = Softly Dimmed)
+                        let apiProvForSummary = state.llmConfig.provider.usesLocalACPHarness ? state.lastAPIProvider : state.llmConfig.provider
+                        let apiSavedKeyForSummary = !KeychainStore.loadAPIKey(for: apiProvForSummary).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let apiModelForSummary = state.llmConfig.provider.usesLocalACPHarness
+                            ? (state.providerProfiles[apiProvForSummary.rawValue]?.model ?? apiProvForSummary.defaultModel)
+                            : state.llmConfig.model
 
-                        // Structured 2-Column Settings Grid
-                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
-                            GridRow {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(l10n.t("模型提供商 (Provider)", "Provider")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    GlassDropdownMenu(
-                                        selection: state.llmConfig.provider,
-                                        options: LLMProviderType.allCases,
-                                        titleForOption: { $0.menuTitle(l10n.isChinese) },
-                                        isOptionDisabled: { !$0.isAvailable }
-                                    ) { p in
-                                        state.switchLLMProvider(to: p)
-                                        reloadDraftAPIKey(for: p)
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    TextField("https://...", text: $bindState.llmConfig.baseURL)
-                                        .textFieldStyle(.roundedBorder)
-                                        .font(.system(size: 12, design: .monospaced))
-                                }
+                        AIConnectionModeSelector(
+                            isAntigravitySelected: state.llmConfig.provider.usesLocalACPHarness,
+                            antigravityStatus: state.antigravityStatus,
+                            apiProvider: apiProvForSummary,
+                            apiHasSavedKey: apiSavedKeyForSummary,
+                            apiModelName: apiModelForSummary,
+                            onSelectAntigravity: {
+                                Task { await state.selectAIModeAntigravity() }
+                            },
+                            onSelectAPI: {
+                                state.selectAIModeAPI()
+                                reloadDraftAPIKey(for: state.llmConfig.provider)
                             }
+                        )
 
-                            GridRow {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(state.llmConfig.provider.requiresAPIKey ? l10n.t("API Key（点击保存后持久化 · 启动不弹窗）", "API Key (Saved on Click · Zero Launch Prompt)") : l10n.t("本地 Ollama（无需 API Key）", "Local Ollama (No API Key)"))
-                                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                        if hasUnsavedAPIKey {
-                                            Text(l10n.t("未保存", "Unsaved"))
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(MOTheme.amber)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 1)
-                                                .background(MOTheme.amber.opacity(0.14), in: Capsule())
+                        // Single Focused Configuration Stage (NEVER shows Antigravity & API forms at the same time)
+                        if state.llmConfig.provider.usesLocalACPHarness {
+                            AntigravityActiveConfigPanel(
+                                status: state.antigravityStatus,
+                                model: $bindState.llmConfig.model,
+                                fetchedModels: state.fetchedModels,
+                                isFetchingModels: state.isFetchingModels,
+                                onConnectOrRetry: {
+                                    Task { await state.connectAntigravityNeonPreset() }
+                                },
+                                onRefreshStatus: {
+                                    Task { await state.refreshAntigravityStatus(force: true) }
+                                },
+                                onFetchModels: {
+                                    Task { await state.fetchAvailableModels(apiKey: "") }
+                                },
+                                onOpenTerminalLogin: {
+                                    state.openAntigravityTerminalLogin()
+                                }
+                            )
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        } else {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ProviderOfficialWebsiteStrip(
+                                    provider: state.llmConfig.provider,
+                                    hasAPIKey: !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                )
+
+                                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                                    GridRow {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(l10n.t("模型提供商 (Provider)", "Provider")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                            GlassDropdownMenu(
+                                                selection: state.llmConfig.provider,
+                                                options: LLMProviderType.apiAndOllamaProviders,
+                                                titleForOption: { $0.menuTitle(l10n.isChinese) },
+                                                isOptionDisabled: { !$0.isAvailable }
+                                            ) { p in
+                                                state.switchLLMProvider(to: p)
+                                                reloadDraftAPIKey(for: p)
+                                            }
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("API Base URL").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                            TextField("https://...", text: $bindState.llmConfig.baseURL)
+                                                .textFieldStyle(.roundedBorder)
+                                                .font(.system(size: 12, design: .monospaced))
                                         }
                                     }
-                                    HStack(spacing: 8) {
-                                        SecureField(state.llmConfig.provider.requiresAPIKey ? "sk-... / AIza..." : "Local 127.0.0.1:11434", text: $apiKeyDraft)
-                                            .textFieldStyle(.roundedBorder)
-                                            .disabled(!state.llmConfig.provider.requiresAPIKey)
-                                            .onChange(of: apiKeyDraft) { _, _ in
+
+                                    GridRow {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack(spacing: 6) {
+                                                Text(state.llmConfig.provider.requiresAPIKey ? l10n.t("API Key（点击保存后持久化 · 启动不弹窗）", "API Key (Saved on Click · Zero Launch Prompt)") : l10n.t("本地 Ollama（无需 API Key）", "Local Ollama (No API Key)"))
+                                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                                 if hasUnsavedAPIKey {
-                                                    keySaveFeedback = nil
+                                                    Text(l10n.t("未保存", "Unsaved"))
+                                                        .font(.system(size: 10, weight: .semibold))
+                                                        .foregroundStyle(MOTheme.amber)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 1)
+                                                        .background(MOTheme.amber.opacity(0.14), in: Capsule())
                                                 }
                                             }
-                                        if state.llmConfig.provider.requiresAPIKey {
-                                            if hasUnsavedAPIKey {
-                                                Button(l10n.t("保存密钥", "Save Key")) {
-                                                    explicitSaveAPIKey()
+                                            HStack(spacing: 8) {
+                                                SecureField(state.llmConfig.provider.requiresAPIKey ? "sk-... / AIza..." : "Local 127.0.0.1:11434", text: $apiKeyDraft)
+                                                    .textFieldStyle(.roundedBorder)
+                                                    .disabled(!state.llmConfig.provider.requiresAPIKey)
+                                                    .onChange(of: apiKeyDraft) { _, _ in
+                                                        if hasUnsavedAPIKey {
+                                                            keySaveFeedback = nil
+                                                        }
+                                                    }
+                                                if state.llmConfig.provider.requiresAPIKey {
+                                                    if hasUnsavedAPIKey {
+                                                        Button(l10n.t("保存密钥", "Save Key")) {
+                                                            explicitSaveAPIKey()
+                                                        }
+                                                        .buttonStyle(.borderedProminent)
+                                                        .tint(MOTheme.sky)
+                                                    } else {
+                                                        Button(l10n.t("保存密钥", "Save Key")) {
+                                                            explicitSaveAPIKey()
+                                                        }
+                                                        .buttonStyle(.bordered)
+                                                    }
                                                 }
-                                                .buttonStyle(.borderedProminent)
-                                                .tint(MOTheme.sky)
-                                            } else {
-                                                Button(l10n.t("保存密钥", "Save Key")) {
-                                                    explicitSaveAPIKey()
-                                                }
-                                                .buttonStyle(.bordered)
                                             }
                                         }
-                                    }
-                                }
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(l10n.t("模型选择 (Model ID)", "Model Selection")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                        Spacer()
-                                        Button {
-                                            Task {
-                                                await state.fetchAvailableModels(apiKey: apiKeyDraft)
-                                                savedAPIKey = KeychainStore.loadAPIKey(for: state.llmConfig.provider)
-                                            }
-                                        } label: {
-                                            if state.isFetchingModels {
-                                                ProgressView().controlSize(.mini)
-                                            } else {
-                                                Label(l10n.t("拉取 Model List", "Fetch Model List"), systemImage: "arrow.triangle.2.circlepath")
-                                                    .font(.caption2.weight(.semibold))
-                                            }
-                                        }
-                                        .buttonStyle(.borderless)
-                                        .foregroundStyle(MOTheme.sky)
-                                        .disabled(state.isFetchingModels)
-                                    }
-
-                                    HStack(spacing: 8) {
-                                        TextField("gemini-4-neon", text: $bindState.llmConfig.model)
-                                            .textFieldStyle(.roundedBorder)
-                                            .font(.system(size: 12, design: .monospaced))
-
-                                        if !state.fetchedModels.isEmpty {
-                                            Menu {
-                                                ForEach(state.fetchedModels.prefix(60), id: \.self) { m in
-                                                    Button(m) { state.llmConfig.model = m }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack {
+                                                Text(l10n.t("模型选择 (Model ID)", "Model Selection")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                                Spacer()
+                                                Button {
+                                                    Task {
+                                                        await state.fetchAvailableModels(apiKey: apiKeyDraft)
+                                                        savedAPIKey = KeychainStore.loadAPIKey(for: state.llmConfig.provider)
+                                                    }
+                                                } label: {
+                                                    if state.isFetchingModels {
+                                                        ProgressView().controlSize(.mini)
+                                                    } else {
+                                                        Label(l10n.t("拉取 Model List", "Fetch Model List"), systemImage: "arrow.triangle.2.circlepath")
+                                                            .font(.caption2.weight(.semibold))
+                                                    }
                                                 }
-                                            } label: {
-                                                Label(l10n.t("选择 (\(state.fetchedModels.count))", "List (\(state.fetchedModels.count))"), systemImage: "chevron.down.circle")
-                                                    .font(.caption)
+                                                .buttonStyle(.borderless)
+                                                .foregroundStyle(MOTheme.sky)
+                                                .disabled(state.isFetchingModels)
                                             }
-                                            .menuStyle(.borderedButton)
-                                            .fixedSize()
+
+                                            HStack(spacing: 8) {
+                                                TextField("gemini-4-neon", text: $bindState.llmConfig.model)
+                                                    .textFieldStyle(.roundedBorder)
+                                                    .font(.system(size: 12, design: .monospaced))
+
+                                                if !state.fetchedModels.isEmpty {
+                                                    Menu {
+                                                        ForEach(state.fetchedModels.prefix(60), id: \.self) { m in
+                                                            Button(m) { state.llmConfig.model = m }
+                                                        }
+                                                    } label: {
+                                                        Label(l10n.t("选择 (\(state.fetchedModels.count))", "List (\(state.fetchedModels.count))"), systemImage: "chevron.down.circle")
+                                                            .font(.caption)
+                                                    }
+                                                    .menuStyle(.borderedButton)
+                                                    .fixedSize()
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
 
                         // Reasoning Effort + Timeout Row
@@ -276,15 +320,17 @@ public struct AIForensicsView: View {
 
                             Spacer()
 
-                            Button(role: .destructive) {
-                                state.clearCurrentAIConfig()
-                                apiKeyDraft = ""
-                                savedAPIKey = ""
-                                keySaveFeedback = nil
-                            } label: {
-                                Label(l10n.t("清空配置", "Clear Config"), systemImage: "trash")
+                            if !state.llmConfig.provider.usesLocalACPHarness {
+                                Button(role: .destructive) {
+                                    state.clearCurrentAIConfig()
+                                    apiKeyDraft = ""
+                                    savedAPIKey = ""
+                                    keySaveFeedback = nil
+                                } label: {
+                                    Label(l10n.t("清空配置", "Clear Config"), systemImage: "trash")
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.bordered)
                         }
 
                         if let feedback = keySaveFeedback {

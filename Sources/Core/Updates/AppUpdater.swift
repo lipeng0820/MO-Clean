@@ -18,6 +18,12 @@ public struct GitHubReleaseInfo: Sendable, Equatable {
     public let expectedSHA256: String?
 }
 
+public enum UpdateReminderTier: String, Equatable, Sendable {
+    case none
+    case tier1Highlight
+    case tier2Bubble
+}
+
 public enum AppUpdatePhase: Equatable, Sendable {
     case idle
     case checking
@@ -46,33 +52,80 @@ public final class AppUpdater {
 
     public nonisolated static let releasesPageURL = URL(string: "https://github.com/lipeng0820/MO-Clean/releases")!
     private nonisolated static let latestAPIURL = URL(string: "https://api.github.com/repos/lipeng0820/MO-Clean/releases/latest")!
+    private nonisolated static let releasesListAPIURL = URL(string: "https://api.github.com/repos/lipeng0820/MO-Clean/releases?per_page=15")!
+    private nonisolated static let dismissedBubbleKey = "mo.updater.dismissedBubbleVersion"
 
     public var phase: AppUpdatePhase = .idle
     public var showUpdateSheet: Bool = false
     public var availableRelease: GitHubReleaseInfo? = nil
+    public var versionsBehindCount: Int = 0
+    public var dismissedBubbleVersion: String = ""
+    public var isMockOverrideActive: Bool = false
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
     }
 
     public var hasAvailableUpdate: Bool {
-        availableRelease != nil
+        availableRelease != nil && versionsBehindCount > 0
+    }
+
+    /// Two-tier restrained reminder state:
+    /// - `.none`: up-to-date
+    /// - `.tier1Highlight`: 1 version behind (or user already dismissed Tier 2 bubble for this latest version)
+    /// - `.tier2Bubble`: >= 2 published releases behind and not yet dismissed for this latest version
+    public var reminderTier: UpdateReminderTier {
+        guard let rel = availableRelease, versionsBehindCount > 0 else { return .none }
+        if versionsBehindCount >= 2 && dismissedBubbleVersion != rel.version {
+            return .tier2Bubble
+        }
+        return .tier1Highlight
     }
 
     private var activeTask: Task<Void, Never>?
     private var downloadController: ActiveDownloadController?
+    private var lastAutoCheckAt: Date? = nil
 
-    public init() {}
+    public init() {
+        self.dismissedBubbleVersion = UserDefaults.standard.string(forKey: Self.dismissedBubbleKey) ?? ""
+    }
 
-    /// Silent check shortly after launch (throttled to at most once every 6 hours).
+    /// Runs on EVERY app launch (short 1.5s delay so cold-start UI renders with 0ms jank).
     public func scheduleSilentStartupCheck() {
-        let lastTs = UserDefaults.standard.double(forKey: "mo.updater.lastAutoCheck")
-        let sixHours: TimeInterval = 6 * 3600
-        guard Date().timeIntervalSince1970 - lastTs >= sixHours else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !self.isMockOverrideActive else { return }
+            if let last = self.lastAutoCheckAt, Date().timeIntervalSince(last) < 60 { return }
+            await self.checkForUpdates(userInitiated: false)
+        }
+    }
 
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
-            await checkForUpdates(userInitiated: false)
+    public func dismissTier2Bubble() {
+        guard let ver = availableRelease?.version else { return }
+        dismissedBubbleVersion = ver
+        if !isMockOverrideActive {
+            UserDefaults.standard.set(ver, forKey: Self.dismissedBubbleKey)
+        }
+    }
+
+    public func resetDismissedBubbleMemory() {
+        dismissedBubbleVersion = ""
+        if !isMockOverrideActive {
+            UserDefaults.standard.removeObject(forKey: Self.dismissedBubbleKey)
+        }
+    }
+
+    public func openUpdateSheetForAvailableOrCheck() {
+        if let rel = availableRelease {
+            if case .idle = phase {
+                phase = .available(rel)
+            }
+            if reminderTier == .tier2Bubble {
+                dismissTier2Bubble()
+            }
+            showUpdateSheet = true
+        } else {
+            Task { await checkForUpdates(userInitiated: true) }
         }
     }
 
@@ -82,20 +135,26 @@ public final class AppUpdater {
         if case .installing = phase { return }
 
         if userInitiated {
+            isMockOverrideActive = false
             showUpdateSheet = true
+        } else if isMockOverrideActive {
+            return
         }
         phase = .checking
 
         let l10n = LocalizationManager.shared
         do {
-            let release = try await fetchLatestRelease()
+            let (latest, behind) = try await fetchReleaseStatus()
+            lastAutoCheckAt = Date()
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "mo.updater.lastAutoCheck")
 
-            if Self.compareSemVer(release.version, currentVersion) > 0 {
+            if let release = latest, behind > 0 {
                 availableRelease = release
+                versionsBehindCount = behind
                 phase = .available(release)
             } else {
                 availableRelease = nil
+                versionsBehindCount = 0
                 phase = .upToDate(checkedAt: Date())
             }
         } catch {
@@ -111,6 +170,74 @@ public final class AppUpdater {
                 phase = .idle
             }
         }
+    }
+
+    // MARK: - Local Test Mode Mock Controls
+
+    public func applyMockUpdateState(
+        versionsBehind: Int,
+        latestVersion: String? = nil,
+        phaseKind: String? = nil,
+        resetDismissed: Bool = true,
+        openSheet: Bool = false
+    ) {
+        cancelActiveUpdate()
+        isMockOverrideActive = true
+        if resetDismissed {
+            dismissedBubbleVersion = ""
+        }
+        guard versionsBehind > 0 else {
+            availableRelease = nil
+            versionsBehindCount = 0
+            phase = .upToDate(checkedAt: Date())
+            showUpdateSheet = openSheet
+            return
+        }
+
+        let targetVer = latestVersion ?? (versionsBehind == 1 ? "1.2.1" : (versionsBehind == 2 ? "1.2.2" : "1.3.0"))
+        let mockRelease = GitHubReleaseInfo(
+            tagName: "v\(targetVer)",
+            version: targetVer,
+            title: "MO-Clean v\(targetVer)（测试模拟版本）",
+            releaseNotes: """
+            ### ✨ 测试模式模拟更新日志 (v\(targetVer))
+            - 新增：每次启动自动检测更新 + 两级克制提醒（左下角液态微光高亮胶囊 & 落后 ≥2 版本非模态液态玻璃气泡）。
+            - 新增：通过 Google 官方 ACP 协议一键合规接入本机 Antigravity（Gemini 4 Neon · Extra High）。
+            - 当前模拟落后版本数：\(versionsBehind) 个正式版本（当前本地 v\(currentVersion) → 目标 v\(targetVer)）。
+            """,
+            htmlURL: Self.releasesPageURL,
+            publishedAt: Date(),
+            dmgAssetName: "MO-Clean-\(targetVer)-arm64.dmg",
+            dmgDownloadURL: Self.releasesPageURL,
+            dmgSizeBytes: 21_400_000,
+            expectedSHA256: "mock00000000000000000000000000000000000000000000000000000000mock"
+        )
+        availableRelease = mockRelease
+        versionsBehindCount = versionsBehind
+
+        switch phaseKind {
+        case "downloading":
+            phase = .downloading(release: mockRelease, progress: 0.42, receivedBytes: 8_988_000, totalBytes: 21_400_000)
+            showUpdateSheet = true
+        case "verifying":
+            phase = .verifying(release: mockRelease, detail: "正在校验 Apple Developer ID 签名与 SHA-256 完整性…")
+            showUpdateSheet = true
+        case "failed":
+            phase = .failed(message: "GitHub API 频率受限 (HTTP 403，测试模拟错误态)。", releasePageURL: Self.releasesPageURL)
+            showUpdateSheet = true
+        default:
+            phase = .available(mockRelease)
+            showUpdateSheet = openSheet
+        }
+    }
+
+    public func clearMockUpdateState() {
+        isMockOverrideActive = false
+        dismissedBubbleVersion = UserDefaults.standard.string(forKey: Self.dismissedBubbleKey) ?? ""
+        availableRelease = nil
+        versionsBehindCount = 0
+        phase = .idle
+        showUpdateSheet = false
     }
 
     public func startHotUpdate(for release: GitHubReleaseInfo) {
@@ -236,8 +363,8 @@ public final class AppUpdater {
 
     // MARK: - GitHub Releases API & SemVer Comparison
 
-    private func fetchLatestRelease() async throws -> GitHubReleaseInfo {
-        var req = URLRequest(url: Self.latestAPIURL)
+    private func fetchReleaseStatus() async throws -> (latest: GitHubReleaseInfo?, behindCount: Int) {
+        var req = URLRequest(url: Self.releasesListAPIURL)
         req.timeoutInterval = 12
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -252,11 +379,39 @@ public final class AppUpdater {
             throw UpdaterError.httpError(code)
         }
 
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = obj["tag_name"] as? String else {
-            throw UpdaterError.malformedResponse
+        if let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            let includePre = currentVersion.contains("-")
+            let parsed = arr.compactMap { obj -> GitHubReleaseInfo? in
+                if (obj["draft"] as? Bool) == true { return nil }
+                if !includePre && (obj["prerelease"] as? Bool) == true { return nil }
+                return Self.parseReleaseObject(obj)
+            }
+            if !parsed.isEmpty {
+                return Self.evaluateReleases(parsed, currentVersion: currentVersion)
+            }
         }
 
+        // Graceful fallback to /releases/latest
+        let single = try await fetchLatestRelease()
+        if Self.compareSemVer(single.version, currentVersion) > 0 {
+            return (single, 1)
+        }
+        return (nil, 0)
+    }
+
+    /// Pure deterministic evaluator for unit tests & runtime: counts stable published releases strictly newer than `currentVersion`.
+    public static func evaluateReleases(
+        _ releases: [GitHubReleaseInfo],
+        currentVersion: String
+    ) -> (latest: GitHubReleaseInfo?, behindCount: Int) {
+        let newer = releases
+            .filter { compareSemVer($0.version, currentVersion) > 0 }
+            .sorted { compareSemVer($0.version, $1.version) > 0 }
+        return (newer.first, newer.count)
+    }
+
+    private static func parseReleaseObject(_ obj: [String: Any]) -> GitHubReleaseInfo? {
+        guard let tag = obj["tag_name"] as? String else { return nil }
         let cleanVersion = tag.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
         let title = (obj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "MO-Clean \(tag)"
@@ -281,7 +436,7 @@ public final class AppUpdater {
               let assetName = asset["name"] as? String,
               let dlStr = asset["browser_download_url"] as? String,
               let dlURL = URL(string: dlStr) else {
-            throw UpdaterError.noDMGAssetFound
+            return nil
         }
 
         let size = (asset["size"] as? NSNumber)?.int64Value ?? 0
@@ -302,6 +457,31 @@ public final class AppUpdater {
             dmgSizeBytes: size,
             expectedSHA256: sha256
         )
+    }
+
+    private func fetchLatestRelease() async throws -> GitHubReleaseInfo {
+        var req = URLRequest(url: Self.latestAPIURL)
+        req.timeoutInterval = 12
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("MO-Clean/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            if code == 403 {
+                throw UpdaterError.rateLimited
+            }
+            throw UpdaterError.httpError(code)
+        }
+
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw UpdaterError.malformedResponse
+        }
+        guard let parsed = Self.parseReleaseObject(obj) else {
+            throw UpdaterError.noDMGAssetFound
+        }
+        return parsed
     }
 
     /// Strict Semantic Versioning comparison: returns >0 if `lhs > rhs`, <0 if `lhs < rhs`, 0 if equal.

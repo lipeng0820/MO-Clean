@@ -930,6 +930,8 @@ public struct ProviderOfficialWebsiteStrip: View {
 
     private var headlineText: String {
         switch provider {
+        case .antigravityACP:
+            return l10n.t("Google Antigravity 官方 ACP 协议（本机免填 Key · 零接触 OAuth 凭证）", "Google Antigravity Official ACP (No API Key · Zero OAuth Access)")
         case .uTokenMe:
             return needsAttention
                 ? l10n.t("首次配置 uToken.me？前往官网注册账户并获取 API Key", "First time with uToken.me? Sign up & get your API Key")
@@ -955,6 +957,11 @@ public struct ProviderOfficialWebsiteStrip: View {
 
     private var subtitleText: String {
         switch provider {
+        case .antigravityACP:
+            return l10n.t(
+                "严格遵循 Google Antigravity 服务条款 Section 6，通过官方 ACP 协议驱动本机未修改 agy 运行时（--sandbox + Plan 只读模式）。",
+                "Strictly compliant with Google Antigravity Terms Section 6: drives unmodified local agy via official ACP (--sandbox + read-only plan mode)."
+            )
         case .uTokenMe:
             return l10n.t(
                 "点击右侧按钮打开 uToken.me 注册并生成 sk-... 密钥，复制粘贴到下方即可使用（Base URL 已自动配好）。",
@@ -986,6 +993,9 @@ public struct ProviderOfficialWebsiteStrip: View {
     }
 
     private var ctaTitle: String {
+        if provider == .antigravityACP {
+            return l10n.t("Antigravity 官网", "Antigravity Docs")
+        }
         if !provider.requiresAPIKey {
             return l10n.t("前往 Ollama 官网", "Visit Ollama")
         }
@@ -1132,6 +1142,810 @@ public struct ProviderOfficialWebsiteStrip: View {
                     )
             )
         }
+    }
+}
+
+/// Side-by-side mutually exclusive AI connection mode switcher:
+/// Left Card = Local Google Antigravity (Official ACP, zero API key)
+/// Right Card = API Key / Local Ollama
+/// Active card stays crisp & luminous; inactive card gracefully dims/desaturates so only one mode
+/// owns focus while the alternative remains discoverable and 1-click switchable.
+public struct AIConnectionModeSelector: View {
+    public let isAntigravitySelected: Bool
+    public let antigravityStatus: AntigravityConnectionStatus
+    public let apiProvider: LLMProviderType
+    public let apiHasSavedKey: Bool
+    public let apiModelName: String
+    public let onSelectAntigravity: () -> Void
+    public let onSelectAPI: () -> Void
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+    @State private var hoveredLeft: Bool = false
+    @State private var hoveredRight: Bool = false
+
+    public init(
+        isAntigravitySelected: Bool,
+        antigravityStatus: AntigravityConnectionStatus,
+        apiProvider: LLMProviderType,
+        apiHasSavedKey: Bool,
+        apiModelName: String,
+        onSelectAntigravity: @escaping () -> Void,
+        onSelectAPI: @escaping () -> Void
+    ) {
+        self.isAntigravitySelected = isAntigravitySelected
+        self.antigravityStatus = antigravityStatus
+        self.apiProvider = apiProvider
+        self.apiHasSavedKey = apiHasSavedKey
+        self.apiModelName = apiModelName
+        self.onSelectAntigravity = onSelectAntigravity
+        self.onSelectAPI = onSelectAPI
+    }
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            modeCard(
+                isSelected: isAntigravitySelected,
+                isHovered: hoveredLeft,
+                accent: MOTheme.emerald,
+                secondaryAccent: MOTheme.sky,
+                icon: antigravityStatus.isReady ? "bolt.shield.fill" : "bolt.fill",
+                title: l10n.t("本机 Antigravity · 免 Key", "Local Antigravity · No Key"),
+                subtitle: l10n.t("官方 ACP 协议直连 Gemini 4 Neon，零接触 OAuth 凭证", "Official ACP to Gemini 4 Neon · Zero OAuth touch"),
+                statusText: antigravityCompactStatus,
+                statusTint: antigravityStatusTint,
+                action: onSelectAntigravity
+            )
+            .onHover { h in
+                hoveredLeft = h
+            }
+
+            modeCard(
+                isSelected: !isAntigravitySelected,
+                isHovered: hoveredRight,
+                accent: MOTheme.sky,
+                secondaryAccent: Color.accentColor,
+                icon: apiProvider == .ollama ? "desktopcomputer" : "key.fill",
+                title: l10n.t("API Key / 本地 Ollama", "API Key / Local Ollama"),
+                subtitle: l10n.t("Gemini · uToken.me · OpenAI · OpenRouter · Ollama", "Gemini · uToken.me · OpenAI · OpenRouter · Ollama"),
+                statusText: apiCompactStatus,
+                statusTint: (apiHasSavedKey || !apiProvider.requiresAPIKey) ? MOTheme.sky : MOTheme.amber,
+                action: onSelectAPI
+            )
+            .onHover { h in
+                hoveredRight = h
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isAntigravitySelected)
+    }
+
+    private var antigravityCompactStatus: String {
+        switch antigravityStatus {
+        case .ready(let info):
+            if let p5 = info.gemini5hRemainingPercent {
+                return l10n.t("✓ 已登录 \(info.tierName) · 5h 余量 \(p5)%", "✓ \(info.tierName) · 5h quota \(p5)%")
+            }
+            return l10n.t("✓ 已登录 \(info.tierName) · 就绪", "✓ \(info.tierName) · Ready")
+        case .connecting:
+            return l10n.t("正在检测本机 ACP 连接…", "Checking local ACP…")
+        case .notAuthenticated:
+            return l10n.t("已安装 agy · 需先完成登录", "agy installed · Sign-in required")
+        case .notInstalled:
+            return l10n.t("未检测到本机 agy CLI", "agy CLI not installed")
+        case .error:
+            return l10n.t("ACP 连接异常 · 点击排查", "ACP error · Click to inspect")
+        case .unknown:
+            return l10n.t("点击检测本机 Antigravity", "Click to detect Antigravity")
+        }
+    }
+
+    private var antigravityStatusTint: Color {
+        switch antigravityStatus {
+        case .ready: return MOTheme.emerald
+        case .notAuthenticated: return MOTheme.amber
+        case .error: return MOTheme.coral
+        default: return .secondary
+        }
+    }
+
+    private var apiCompactStatus: String {
+        if apiProvider == .ollama {
+            return l10n.t("本地离线：Ollama · \(apiModelName)", "Local Offline: Ollama · \(apiModelName)")
+        }
+        if apiHasSavedKey {
+            return l10n.t("✓ 已配置：\(apiProvider.rawValue) · \(apiModelName)", "✓ Configured: \(apiProvider.rawValue) · \(apiModelName)")
+        }
+        return l10n.t("当前选择：\(apiProvider.rawValue) · 待填写密钥", "Selected: \(apiProvider.rawValue) · Key needed")
+    }
+
+    private func modeCard(
+        isSelected: Bool,
+        isHovered: Bool,
+        accent: Color,
+        secondaryAccent: Color,
+        icon: String,
+        title: String,
+        subtitle: String,
+        statusText: String,
+        statusTint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? accent.opacity(scheme == .dark ? 0.24 : 0.16) : Color.primary.opacity(0.06))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isSelected ? accent : .secondary)
+                    }
+
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    if isSelected {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 6, height: 6)
+                            Text(l10n.t("使用中", "Active"))
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(accent.opacity(0.14), in: Capsule())
+                    } else {
+                        Text(isHovered ? l10n.t("点击切换", "Switch") : l10n.t("未启用", "Inactive"))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(isHovered ? accent : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(isHovered ? 0.08 : 0.045), in: Capsule())
+                    }
+                }
+
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(isSelected ? statusTint : Color.secondary.opacity(0.45))
+                        .frame(width: 5.5, height: 5.5)
+                    Text(statusText)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(isSelected ? statusTint : .secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: scheme == .dark
+                                        ? [accent.opacity(0.15), Color(red: 0.13, green: 0.17, blue: 0.24).opacity(0.92)]
+                                        : [Color.white.opacity(0.96), accent.opacity(0.06)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            : AnyShapeStyle(
+                                Color.primary.opacity(scheme == .dark ? (isHovered ? 0.055 : 0.03) : (isHovered ? 0.04 : 0.022))
+                            )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isSelected
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.82), secondaryAccent.opacity(0.65)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            : AnyShapeStyle(Color.primary.opacity(isHovered ? 0.18 : 0.09)),
+                        lineWidth: isSelected ? 1.5 : 0.9
+                    )
+            )
+            .shadow(
+                color: isSelected ? accent.opacity(scheme == .dark ? 0.22 : 0.12) : .clear,
+                radius: isSelected ? 8 : 0,
+                x: 0,
+                y: 2
+            )
+            .saturation(isSelected ? 1.0 : (isHovered ? 0.85 : 0.25))
+            .opacity(isSelected ? 1.0 : (isHovered ? 0.92 : 0.62))
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.16), value: isHovered)
+    }
+}
+
+/// Focused detail panel rendered ONLY when the user selects the Local Antigravity (ACP) mode.
+/// Cleanly surfaces runtime health, compliance badges, live quota, login/install guidance, and model picker
+/// without any API Key / Base URL clutter.
+public struct AntigravityActiveConfigPanel: View {
+    public let status: AntigravityConnectionStatus
+    @Binding public var model: String
+    public let fetchedModels: [String]
+    public let isFetchingModels: Bool
+    public let onConnectOrRetry: () -> Void
+    public let onRefreshStatus: () -> Void
+    public let onFetchModels: () -> Void
+    public let onOpenTerminalLogin: () -> Void
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+
+    private static let officialURL = URL(string: "https://antigravity.google")!
+
+    public init(
+        status: AntigravityConnectionStatus,
+        model: Binding<String>,
+        fetchedModels: [String],
+        isFetchingModels: Bool,
+        onConnectOrRetry: @escaping () -> Void,
+        onRefreshStatus: @escaping () -> Void,
+        onFetchModels: @escaping () -> Void,
+        onOpenTerminalLogin: @escaping () -> Void
+    ) {
+        self.status = status
+        self._model = model
+        self.fetchedModels = fetchedModels
+        self.isFetchingModels = isFetchingModels
+        self.onConnectOrRetry = onConnectOrRetry
+        self.onRefreshStatus = onRefreshStatus
+        self.onFetchModels = onFetchModels
+        self.onOpenTerminalLogin = onOpenTerminalLogin
+    }
+
+    private var tint: Color {
+        switch status {
+        case .ready: return MOTheme.emerald
+        case .connecting, .unknown: return MOTheme.sky
+        case .notAuthenticated: return MOTheme.amber
+        case .notInstalled: return .secondary
+        case .error: return MOTheme.coral
+        }
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Runtime Status + Action Row
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(tint.opacity(scheme == .dark ? 0.20 : 0.13))
+                        .frame(width: 34, height: 34)
+                    if case .connecting = status {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: statusIcon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(statusHeadline)
+                            .font(.system(size: 12.5, weight: .semibold))
+                        if case .ready(let info) = status {
+                            Text(info.tierName)
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(MOTheme.emerald.opacity(0.16), in: Capsule())
+                                .foregroundStyle(MOTheme.emerald)
+                        }
+                    }
+                    Text(statusDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                statusActions
+            }
+
+            // Compliance & Live Quota Pills + Clean Model Selector (only when ready)
+            if case .ready(let info) = status {
+                HStack(spacing: 8) {
+                    tagPill("checkmark.shield", l10n.t("官方 ACP · 零接触 OAuth", "Official ACP · Zero OAuth"), MOTheme.emerald)
+                    tagPill("lock.doc", l10n.t("沙箱 + Plan 只读", "Sandbox + Plan Read-Only"), MOTheme.sky)
+                    if let p5 = info.gemini5hRemainingPercent {
+                        tagPill("gauge.with.dots.needle.67percent", l10n.t("Gemini 5h 余量 \(p5)%", "5h Quota \(p5)%"), p5 <= 25 ? MOTheme.amber : MOTheme.emerald)
+                    }
+                    if let pw = info.geminiWeeklyRemainingPercent {
+                        tagPill("calendar", l10n.t("周余量 \(pw)%", "Weekly \(pw)%"), pw <= 25 ? MOTheme.amber : .secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Text("agy v\(info.serverVersion)")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+
+                Divider().opacity(0.6)
+
+                // Model Selection (clean single row, no URL or API Key fields)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(l10n.t("Antigravity 模型选择（默认推荐 gemini-4-neon）", "Antigravity Model (Recommended: gemini-4-neon)"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(action: onFetchModels) {
+                            if isFetchingModels {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Label(l10n.t("刷新可用模型", "Refresh Models"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(MOTheme.sky)
+                        .disabled(isFetchingModels)
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField("gemini-4-neon", text: $model)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+
+                        let choices = fetchedModels.isEmpty ? info.availableModels : fetchedModels
+                        if !choices.isEmpty {
+                            Menu {
+                                ForEach(choices, id: \.self) { m in
+                                    Button(m) { model = m }
+                                }
+                            } label: {
+                                Label(l10n.t("选择 (\(choices.count))", "Pick (\(choices.count))"), systemImage: "chevron.down.circle")
+                                    .font(.caption)
+                            }
+                            .menuStyle(.borderedButton)
+                            .fixedSize()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(scheme == .dark ? Color.white.opacity(0.035) : Color.primary.opacity(0.025))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(tint.opacity(scheme == .dark ? 0.28 : 0.22), lineWidth: 0.95)
+        )
+    }
+
+    private var statusIcon: String {
+        switch status {
+        case .ready: return "checkmark.seal.fill"
+        case .notAuthenticated: return "person.badge.key.fill"
+        case .notInstalled: return "arrow.down.app"
+        case .error: return "exclamationmark.triangle.fill"
+        default: return "bolt.shield.fill"
+        }
+    }
+
+    private var statusHeadline: String {
+        switch status {
+        case .ready:
+            return l10n.t("本机 Antigravity ACP 运行时已就绪", "Local Antigravity ACP Runtime Ready")
+        case .connecting:
+            return l10n.t("正在握手本机 Antigravity ACP 服务…", "Handshaking with Local Antigravity ACP…")
+        case .notAuthenticated:
+            return l10n.t("已检测到 agy CLI，请先在终端完成官方登录", "agy CLI Found — Complete Official Sign-In First")
+        case .notInstalled:
+            return l10n.t("当前 Mac 未安装 Antigravity CLI（agy）", "Antigravity CLI (agy) Not Installed on This Mac")
+        case .error:
+            return l10n.t("本机 Antigravity ACP 握手失败", "Antigravity ACP Handshake Failed")
+        case .unknown:
+            return l10n.t("等待检测本机 Antigravity 运行环境", "Ready to Detect Local Antigravity Runtime")
+        }
+    }
+
+    private var statusDetail: String {
+        switch status {
+        case .ready(let info):
+            return l10n.t("驱动未修改官方二进制：\(info.binaryPath)，无需填写 API Key。", "Running unmodified official binary: \(info.binaryPath). No API key needed.")
+        case .connecting(let path):
+            return l10n.t("校验运行时与本机登录态：\(path)", "Verifying runtime & sign-in state: \(path)")
+        case .notAuthenticated:
+            return l10n.t("点击右侧按钮拉起终端执行官方 agy login（MO 绝不接触你的 OAuth 凭证），登录完毕点击「重新检测」即可。", "Click to run official `agy login` in Terminal (MO never touches OAuth tokens), then click Recheck.")
+        case .notInstalled:
+            return l10n.t("安装官方 Antigravity CLI 并登录后即可免 Key 使用 Gemini 4 Neon；或点击上方右侧卡片切换回 API Key / Ollama。", "Install official Antigravity CLI to use Gemini 4 Neon via ACP, or click the right card above to use API Key / Ollama.")
+        case .error(_, let msg):
+            return msg
+        case .unknown:
+            return l10n.t("点击右侧按钮立即校验本机 Antigravity 登录态与可用模型。", "Click to check local Antigravity sign-in and available models.")
+        }
+    }
+
+    @ViewBuilder
+    private var statusActions: some View {
+        switch status {
+        case .ready:
+            Button(action: onRefreshStatus) {
+                Label(l10n.t("刷新状态", "Refresh"), systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        case .connecting:
+            EmptyView()
+        case .notAuthenticated:
+            HStack(spacing: 8) {
+                Button(action: onOpenTerminalLogin) {
+                    Label(l10n.t("打开终端登录 (agy login)", "Sign In (agy login)"), systemImage: "terminal")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MOTheme.amber)
+                .controlSize(.small)
+
+                Button(action: onRefreshStatus) {
+                    Label(l10n.t("重新检测", "Recheck"), systemImage: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        case .notInstalled:
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(Self.officialURL)
+                } label: {
+                    Label(l10n.t("前往官网安装", "Get Antigravity"), systemImage: "arrow.up.right.square")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MOTheme.sky)
+                .controlSize(.small)
+
+                Button(action: onRefreshStatus) {
+                    Label(l10n.t("重新检测", "Recheck"), systemImage: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        case .error, .unknown:
+            Button(action: onConnectOrRetry) {
+                Label(l10n.t("立即检测连接", "Connect Now"), systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MOTheme.sky)
+            .controlSize(.small)
+        }
+    }
+
+    private func tagPill(_ icon: String, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 9.5, weight: .semibold))
+            Text(text).font(.system(size: 10, weight: .medium))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.11), in: Capsule())
+    }
+}
+
+/// Compliant Google Antigravity Quick-Connect Card (kept compact for iPhone Care unconfigured state).
+/// Surfaces all local states gracefully: Ready & Active, Ready (1-click switch), Connecting,
+/// Installed but Not Logged In (`agy login`), Not Installed, and Error.
+public struct AntigravityQuickConnectCard: View {
+    public let status: AntigravityConnectionStatus
+    public let isActiveProvider: Bool
+    public let currentModel: String
+    public let onConnectNeon: () -> Void
+    public let onRefreshStatus: () -> Void
+    public let onOpenTerminalLogin: () -> Void
+
+    @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.colorScheme) private var scheme
+    @State private var isCTAEnabledHover: Bool = false
+
+    private static let officialURL = URL(string: "https://antigravity.google")!
+
+    public init(
+        status: AntigravityConnectionStatus,
+        isActiveProvider: Bool,
+        currentModel: String,
+        onConnectNeon: @escaping () -> Void,
+        onRefreshStatus: @escaping () -> Void,
+        onOpenTerminalLogin: @escaping () -> Void
+    ) {
+        self.status = status
+        self.isActiveProvider = isActiveProvider
+        self.currentModel = currentModel
+        self.onConnectNeon = onConnectNeon
+        self.onRefreshStatus = onRefreshStatus
+        self.onOpenTerminalLogin = onOpenTerminalLogin
+    }
+
+    private var accentColor: Color {
+        switch status {
+        case .ready: return isActiveProvider ? MOTheme.emerald : MOTheme.sky
+        case .connecting: return MOTheme.sky
+        case .notAuthenticated: return MOTheme.amber
+        case .error: return MOTheme.coral
+        case .notInstalled, .unknown: return MOTheme.sky
+        }
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(accentColor.opacity(scheme == .dark ? 0.22 : 0.14))
+                        .frame(width: 38, height: 38)
+                    Group {
+                        switch status {
+                        case .connecting:
+                            ProgressView().controlSize(.small)
+                        case .ready:
+                            Image(systemName: isActiveProvider ? "checkmark.seal.fill" : "bolt.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(accentColor)
+                        case .notAuthenticated:
+                            Image(systemName: "person.badge.key.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(MOTheme.amber)
+                        case .error:
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(MOTheme.coral)
+                        case .notInstalled:
+                            Image(systemName: "arrow.down.app")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        case .unknown:
+                            Image(systemName: "bolt.shield.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(MOTheme.sky)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(headline)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        if case .ready(let info) = status {
+                            Text(info.tierName)
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(MOTheme.emerald.opacity(0.16), in: Capsule())
+                                .foregroundStyle(MOTheme.emerald)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                trailingActionControls
+            }
+
+            // Compliance + Live Quota footer strip when ready or active
+            if case .ready(let info) = status {
+                HStack(spacing: 8) {
+                    compliancePill(
+                        icon: "checkmark.shield",
+                        text: l10n.t("官方 ACP 协议 · 不接触 OAuth 凭证", "Official ACP · Zero OAuth Touch"),
+                        tint: MOTheme.emerald
+                    )
+                    compliancePill(
+                        icon: "lock.doc",
+                        text: l10n.t("沙箱 + Plan 只读模式", "Sandbox + Read-Only Plan"),
+                        tint: MOTheme.sky
+                    )
+                    if let p5 = info.gemini5hRemainingPercent {
+                        compliancePill(
+                            icon: "gauge.with.dots.needle.67percent",
+                            text: l10n.t("Gemini 5h 余量 \(p5)%", "5h Quota \(p5)%"),
+                            tint: p5 <= 25 ? MOTheme.amber : MOTheme.emerald
+                        )
+                    }
+                    if let pw = info.geminiWeeklyRemainingPercent {
+                        compliancePill(
+                            icon: "calendar",
+                            text: l10n.t("周余量 \(pw)%", "Weekly \(pw)%"),
+                            tint: pw <= 25 ? MOTheme.amber : .secondary
+                        )
+                    }
+                    Spacer(minLength: 0)
+                    Text("v\(info.serverVersion)")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: scheme == .dark
+                            ? [accentColor.opacity(status.isReady ? 0.14 : 0.09), Color.white.opacity(0.03)]
+                            : [accentColor.opacity(status.isReady ? 0.09 : 0.055), Color.white.opacity(0.82)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(accentColor.opacity(scheme == .dark ? 0.36 : 0.28), lineWidth: 1)
+        )
+    }
+
+    private var headline: String {
+        switch status {
+        case .ready:
+            return isActiveProvider
+                ? l10n.t("已通过官方 ACP 接入 Antigravity · \(currentModel)", "Connected via Official Antigravity ACP · \(currentModel)")
+                : l10n.t("本机已登录 Antigravity · 一键免 Key 使用 Gemini 4 Neon", "Local Antigravity Signed In · 1-Click Gemini 4 Neon")
+        case .connecting:
+            return l10n.t("正在通过官方 ACP 协议握手本机 Antigravity…", "Connecting to local Antigravity via official ACP…")
+        case .notAuthenticated:
+            return l10n.t("已检测到本机 Antigravity CLI，尚未登录账号", "Antigravity CLI Detected · Sign-In Required")
+        case .notInstalled:
+            return l10n.t("本机未检测到 Antigravity CLI（agy）", "Local Antigravity CLI (agy) Not Detected")
+        case .error:
+            return l10n.t("Antigravity ACP 连接异常", "Antigravity ACP Connection Error")
+        case .unknown:
+            return l10n.t("快速接入本机 Antigravity（Gemini 4 Neon · 官方 ACP）", "Quick-Connect Local Antigravity (Gemini 4 Neon · ACP)")
+        }
+    }
+
+    private var subtitle: String {
+        switch status {
+        case .ready(let info):
+            return isActiveProvider
+                ? l10n.t("当前直接使用本机官方运行环境（\(info.binaryPath)），Mac 诊断与 iPhone 深度会诊均已就绪。", "Using your unmodified local runtime (\(info.binaryPath)) for Mac & iPhone AI diagnostics.")
+                : l10n.t("点击右侧按钮自动切换至官方 ACP 协议并启用 Gemini 4 Neon + Extra High，无需填写 API Key。", "Click to switch to official ACP with Gemini 4 Neon + Extra High — no API key needed.")
+        case .connecting(let path):
+            return l10n.t("正在校验未修改的官方运行时与登录状态：\(path)", "Verifying unmodified local runtime & sign-in state: \(path)")
+        case .notAuthenticated:
+            return l10n.t("请先在终端完成官方登录（MO 绝不接触你的 OAuth 凭证），登录完毕点击「重新检测」即可启用。", "Complete Google's official CLI login in Terminal (MO never touches OAuth tokens), then click Recheck.")
+        case .notInstalled:
+            return l10n.t("若你已有 Google Antigravity 账号，安装官方 CLI 后可合规免 Key 使用 Gemini 4 Neon；也可继续使用下方 API Key 或本地 Ollama。", "Install official Antigravity CLI to use Gemini 4 Neon compliantly via ACP, or continue using API keys / Ollama below.")
+        case .error(_, let msg):
+            return msg
+        case .unknown:
+            return l10n.t("若本机已安装并登录 Antigravity，点击即可通过官方 ACP 协议免 Key 接入 Gemini 4 Neon。", "If Antigravity is installed and signed in on this Mac, connect Gemini 4 Neon compliantly via ACP.")
+        }
+    }
+
+    @ViewBuilder
+    private var trailingActionControls: some View {
+        switch status {
+        case .ready:
+            if isActiveProvider {
+                Button(action: onRefreshStatus) {
+                    Label(l10n.t("刷新状态", "Refresh"), systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else {
+                Button(action: onConnectNeon) {
+                    Label(l10n.t("一键接入 Neon", "Connect Neon"), systemImage: "bolt.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(MOTheme.accentGradient, in: Capsule())
+                        .scaleEffect(isCTAEnabledHover ? 1.03 : 1.0)
+                }
+                .buttonStyle(.plain)
+                .onHover { isCTAEnabledHover = $0 }
+                .animation(.easeOut(duration: 0.14), value: isCTAEnabledHover)
+            }
+
+        case .connecting:
+            EmptyView()
+
+        case .notAuthenticated:
+            HStack(spacing: 8) {
+                Button(action: onOpenTerminalLogin) {
+                    Label(l10n.t("打开终端登录 (agy login)", "Sign In (agy login)"), systemImage: "terminal")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MOTheme.amber)
+                .controlSize(.small)
+
+                Button(action: onRefreshStatus) {
+                    Label(l10n.t("重新检测", "Recheck"), systemImage: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+        case .notInstalled:
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(Self.officialURL)
+                } label: {
+                    Label(l10n.t("安装 Antigravity", "Get Antigravity"), systemImage: "arrow.up.right.square")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button(action: onRefreshStatus) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(l10n.t("重新检测本机 agy CLI", "Recheck local agy CLI"))
+            }
+
+        case .error:
+            Button(action: onConnectNeon) {
+                Label(l10n.t("重试接入", "Retry"), systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MOTheme.coral)
+            .controlSize(.small)
+
+        case .unknown:
+            Button(action: onConnectNeon) {
+                Label(l10n.t("一键接入 Gemini 4 Neon", "Connect Gemini 4 Neon"), systemImage: "bolt.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(MOTheme.accentGradient, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func compliancePill(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5, weight: .semibold))
+            Text(text)
+                .font(.system(size: 10, weight: .medium))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.11), in: Capsule())
     }
 }
 
