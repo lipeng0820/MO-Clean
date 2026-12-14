@@ -408,36 +408,38 @@ public struct WorkbenchView: View {
                         .controlSize(.small)
                         .disabled(askingAIItemID == item.id)
                         .help(hasAnswered
-                              ? l10n.t("重新询问当前配置的 AI 模型并刷新本地保存的结论", "Re-query AI and refresh the saved feasibility verdict")
+                              ? l10n.t("重新询问当前配置的 AI 模型并刷新结论", "Re-query AI and refresh the feasibility verdict")
                               : l10n.t("由 AI 结合路径与进程背景研判是否可安全删除", "Ask AI whether this item is safe to remove"))
                     }
 
                     if let note = displayNote {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(note)
-                                .font(.caption)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                        let isWarning = note.hasPrefix("⚠")
+                        VStack(alignment: .leading, spacing: 8) {
+                            MOMarkdownView(
+                                note,
+                                fontSize: 12,
+                                accentColor: isWarning ? MOTheme.amber : MOTheme.emerald,
+                                blockSpacing: 6
+                            )
 
-                            if let rec = cachedRecord, !note.hasPrefix("⚠") {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "checkmark.seal.fill")
+                            if let rec = cachedRecord, !isWarning {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "sparkles")
                                         .font(.system(size: 9))
-                                        .foregroundStyle(MOTheme.emerald)
-                                    Text(l10n.t(
-                                        "已持久化保存 · \(rec.model) · \(rec.askedAt.formatted(date: .abbreviated, time: .shortened))",
-                                        "Saved locally · \(rec.model) · \(rec.askedAt.formatted(date: .abbreviated, time: .shortened))"
-                                    ))
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.secondary)
+                                        .foregroundStyle(MOTheme.emerald.opacity(0.85))
+                                    Text("\(rec.model) · \(rec.askedAt.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
+                                .padding(.top, 2)
                             }
                         }
-                        .padding(10)
+                        .padding(11)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
-                            (note.hasPrefix("⚠") ? MOTheme.amber : MOTheme.emerald).opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: 10)
+                            (isWarning ? MOTheme.amber : MOTheme.emerald).opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                         )
                     }
                 }

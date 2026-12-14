@@ -2094,3 +2094,624 @@ public func formatBytes(_ bytes: Int64) -> String {
     let kb = Double(bytes) / 1e3
     return String(format: "%.0f KB", kb)
 }
+
+// MARK: - CJK-Safe Native SwiftUI Markdown Renderer
+
+/// Native, zero-dependency Markdown renderer tailored for AI diagnostic & feasibility replies.
+/// Correctly parses headings, ordered/unordered lists, fenced code blocks, blockquotes, pipe tables,
+/// horizontal dividers, links, inline code pills, and CJK-adjacent bold/italic (`**这是什么**：`, `**Antigravity**(及`)
+/// where standard CommonMark flanking rules frequently fail on Chinese punctuation.
+public struct MOMarkdownView: View {
+    public let text: String
+    public var fontSize: CGFloat
+    public var accentColor: Color
+    public var blockSpacing: CGFloat
+
+    public init(
+        _ text: String,
+        fontSize: CGFloat = 12,
+        accentColor: Color = MOTheme.emerald,
+        blockSpacing: CGFloat = 6
+    ) {
+        self.text = text
+        self.fontSize = fontSize
+        self.accentColor = accentColor
+        self.blockSpacing = blockSpacing
+    }
+
+    public var body: some View {
+        let blocks = MOMarkdownParser.parseBlocks(text)
+        VStack(alignment: .leading, spacing: blockSpacing) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+                blockView(block, isFirst: idx == 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MOMarkdownBlock, isFirst: Bool) -> some View {
+        switch block {
+        case .heading(let level, let content):
+            let headingSize: CGFloat = switch level {
+            case 1: fontSize + 4
+            case 2: fontSize + 2.5
+            case 3: fontSize + 1.5
+            default: fontSize + 0.5
+            }
+            Text(MOMarkdownParser.parseInline(content, fontSize: headingSize, baseBold: true))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, isFirst ? 0 : (level <= 2 ? 6 : 3))
+
+        case .orderedListItem(let marker, let indent, let content):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(marker)
+                    .font(.system(size: fontSize, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(accentColor)
+                    .frame(minWidth: 16, alignment: .trailing)
+                Text(MOMarkdownParser.parseInline(content, fontSize: fontSize))
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, CGFloat(min(indent, 3)) * 14)
+
+        case .unorderedListItem(let indent, let content):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•")
+                    .font(.system(size: fontSize, weight: .bold))
+                    .foregroundStyle(accentColor)
+                    .frame(width: 12, alignment: .center)
+                Text(MOMarkdownParser.parseInline(content, fontSize: fontSize))
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, CGFloat(min(indent, 3)) * 14)
+
+        case .blockquote(let content):
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(accentColor.opacity(0.65))
+                    .frame(width: 2.5)
+                Text(MOMarkdownParser.parseInline(content, fontSize: fontSize))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+        case .codeBlock(let language, let code):
+            VStack(alignment: .leading, spacing: 4) {
+                if let lang = language, !lang.isEmpty {
+                    Text(lang)
+                        .font(.system(size: max(9.5, fontSize - 2.5), weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(code)
+                        .font(.system(size: max(10.5, fontSize - 1), design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+        case .table(let headers, let rows):
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
+                        Text(MOMarkdownParser.parseInline(h, fontSize: max(10.5, fontSize - 0.5), baseBold: true))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06))
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, row in
+                    Divider().opacity(0.45)
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(0..<headers.count, id: \.self) { cIdx in
+                            let cell = cIdx < row.count ? row[cIdx] : ""
+                            Text(MOMarkdownParser.parseInline(cell, fontSize: max(10.5, fontSize - 0.5)))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(rIdx % 2 == 1 ? Color.primary.opacity(0.025) : Color.clear)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+            )
+
+        case .divider:
+            Divider().opacity(0.55).padding(.vertical, 2)
+
+        case .paragraph(let content):
+            Text(MOMarkdownParser.parseInline(content, fontSize: fontSize))
+                .lineSpacing(3.5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+public enum MOMarkdownBlock: Equatable, Sendable {
+    case heading(level: Int, text: String)
+    case orderedListItem(marker: String, indent: Int, text: String)
+    case unorderedListItem(indent: Int, text: String)
+    case blockquote(text: String)
+    case codeBlock(language: String?, code: String)
+    case table(headers: [String], rows: [[String]])
+    case divider
+    case paragraph(text: String)
+}
+
+public enum MOMarkdownParser {
+    public static func parseBlocks(_ raw: String) -> [MOMarkdownBlock] {
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        var blocks: [MOMarkdownBlock] = []
+        var paragraphBuffer: [String] = []
+        var i = 0
+
+        func flushParagraph() {
+            guard !paragraphBuffer.isEmpty else { return }
+            let joined = paragraphBuffer.joined(separator: "\n")
+            if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                blocks.append(.paragraph(text: joined))
+            }
+            paragraphBuffer.removeAll()
+        }
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            // Blank line
+            if trimmed.isEmpty {
+                flushParagraph()
+                i += 1
+                continue
+            }
+
+            // Fenced code block ```
+            if trimmed.hasPrefix("```") {
+                flushParagraph()
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var codeLines: [String] = []
+                i += 1
+                while i < lines.count {
+                    if lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                        i += 1
+                        break
+                    }
+                    codeLines.append(lines[i])
+                    i += 1
+                }
+                blocks.append(.codeBlock(language: lang.isEmpty ? nil : lang, code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Horizontal divider (---, ***, ___)
+            if isDividerLine(trimmed) {
+                flushParagraph()
+                blocks.append(.divider)
+                i += 1
+                continue
+            }
+
+            // Heading (# ... ######)
+            if let (level, title) = parseHeading(trimmed) {
+                flushParagraph()
+                blocks.append(.heading(level: level, text: title))
+                i += 1
+                continue
+            }
+
+            // Markdown pipe table
+            if trimmed.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1]) {
+                flushParagraph()
+                let headers = splitTableRow(trimmed)
+                i += 2
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard !rowTrimmed.isEmpty && rowTrimmed.contains("|") else { break }
+                    rows.append(splitTableRow(rowTrimmed))
+                    i += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                continue
+            }
+
+            // Blockquote (> ...)
+            if trimmed.hasPrefix(">") {
+                flushParagraph()
+                var quoteLines: [String] = []
+                while i < lines.count {
+                    let qTrim = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard qTrim.hasPrefix(">") else { break }
+                    var content = String(qTrim.dropFirst())
+                    if content.hasPrefix(" ") { content.removeFirst() }
+                    quoteLines.append(content)
+                    i += 1
+                }
+                blocks.append(.blockquote(text: quoteLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Ordered list item (1. / 1) / 1、)
+            if let (marker, indent, content) = parseOrderedListItem(line) {
+                flushParagraph()
+                blocks.append(.orderedListItem(marker: marker, indent: indent, text: content))
+                i += 1
+                continue
+            }
+
+            // Unordered list item (- / * / + / •)
+            if let (indent, content) = parseUnorderedListItem(line) {
+                flushParagraph()
+                blocks.append(.unorderedListItem(indent: indent, text: content))
+                i += 1
+                continue
+            }
+
+            // Regular paragraph line
+            paragraphBuffer.append(trimmed)
+            i += 1
+        }
+
+        flushParagraph()
+        return blocks
+    }
+
+    private static func leadingIndentLevel(_ line: String) -> Int {
+        var spaces = 0
+        for ch in line {
+            if ch == " " { spaces += 1 }
+            else if ch == "\t" { spaces += 2 }
+            else { break }
+        }
+        return spaces / 2
+    }
+
+    private static func isDividerLine(_ trimmed: String) -> Bool {
+        guard trimmed.count >= 3 else { return false }
+        let stripped = trimmed.filter { !$0.isWhitespace }
+        guard stripped.count >= 3, let first = stripped.first, first == "-" || first == "*" || first == "_" else {
+            return false
+        }
+        return stripped.allSatisfy { $0 == first }
+    }
+
+    private static func parseHeading(_ trimmed: String) -> (Int, String)? {
+        var hashes = 0
+        for ch in trimmed {
+            if ch == "#" { hashes += 1 } else { break }
+        }
+        guard (1...6).contains(hashes) else { return nil }
+        let rest = trimmed.dropFirst(hashes)
+        guard rest.first == " " else { return nil }
+        let title = rest.trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? nil : (hashes, title)
+    }
+
+    private static func parseOrderedListItem(_ line: String) -> (String, Int, String)? {
+        let indent = leadingIndentLevel(line)
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        var idx = trimmed.startIndex
+        var digits = ""
+        while idx < trimmed.endIndex, trimmed[idx].isASCII && trimmed[idx].isNumber, digits.count < 3 {
+            digits.append(trimmed[idx])
+            idx = trimmed.index(after: idx)
+        }
+        guard !digits.isEmpty, idx < trimmed.endIndex else { return nil }
+        let delim = trimmed[idx]
+        guard delim == "." || delim == ")" || delim == "、" else { return nil }
+        let afterDelim = trimmed.index(after: idx)
+        if delim == "." || delim == ")" {
+            guard afterDelim < trimmed.endIndex, trimmed[afterDelim] == " " else { return nil }
+        }
+        let body = String(trimmed[afterDelim...]).trimmingCharacters(in: .whitespaces)
+        guard !body.isEmpty else { return nil }
+        return ("\(digits).", indent, body)
+    }
+
+    private static func parseUnorderedListItem(_ line: String) -> (Int, String)? {
+        let indent = leadingIndentLevel(line)
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard let first = trimmed.first,
+              (first == "-" || first == "*" || first == "+" || first == "•"),
+              trimmed.count >= 2 else { return nil }
+        let second = trimmed[trimmed.index(after: trimmed.startIndex)]
+        guard second == " " else { return nil }
+        let body = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+        guard !body.isEmpty else { return nil }
+        return (indent, body)
+    }
+
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("-") && trimmed.contains("|") else { return false }
+        let allowed = CharacterSet(charactersIn: "|-: ")
+        return trimmed.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static func splitTableRow(_ line: String) -> [String] {
+        var s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("|") { s.removeFirst() }
+        if s.hasSuffix("|") { s.removeLast() }
+        return s.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    // MARK: - Inline Markdown Tokenizer (CJK Punctuation Safe)
+
+    public static func parseInline(
+        _ raw: String,
+        fontSize: CGFloat,
+        baseBold: Bool = false,
+        baseItalic: Bool = false,
+        baseStrikethrough: Bool = false
+    ) -> AttributedString {
+        let chars = Array(raw)
+        let n = chars.count
+        var result = AttributedString()
+        var buffer = ""
+        var i = 0
+
+        func styledFont(bold: Bool, italic: Bool) -> Font {
+            let base: Font = .system(size: fontSize, weight: bold ? .bold : .regular)
+            return italic ? base.italic() : base
+        }
+
+        func flushBuffer() {
+            guard !buffer.isEmpty else { return }
+            var piece = AttributedString(buffer)
+            piece.font = styledFont(bold: baseBold, italic: baseItalic)
+            if baseStrikethrough {
+                piece.strikethroughStyle = .single
+            }
+            result.append(piece)
+            buffer.removeAll(keepingCapacity: true)
+        }
+
+        func isIdentChar(_ ch: Character) -> Bool {
+            ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_")
+        }
+
+        while i < n {
+            let ch = chars[i]
+
+            // 1. Backslash escape
+            if ch == "\\", i + 1 < n {
+                let next = chars[i + 1]
+                if "\\`*_{}[]()#+-.!~".contains(next) {
+                    buffer.append(next)
+                    i += 2
+                    continue
+                }
+            }
+
+            // 2. Inline code `...` or ``...``
+            if ch == "`" {
+                var tickCount = 0
+                while i + tickCount < n && chars[i + tickCount] == "`" {
+                    tickCount += 1
+                }
+                if let closeIdx = findClosingToken(chars, token: Array(repeating: "`", count: tickCount), from: i + tickCount) {
+                    let codeText = String(chars[(i + tickCount)..<closeIdx]).trimmingCharacters(in: .whitespaces)
+                    if !codeText.isEmpty {
+                        flushBuffer()
+                        var codeAttr = AttributedString("\u{2009}\(codeText)\u{2009}")
+                        codeAttr.font = .system(size: max(10.5, fontSize - 0.5), weight: baseBold ? .semibold : .regular, design: .monospaced)
+                        codeAttr.backgroundColor = Color.primary.opacity(0.085)
+                        result.append(codeAttr)
+                        i = closeIdx + tickCount
+                        continue
+                    }
+                }
+            }
+
+            // 3. Markdown Link [label](url)
+            if ch == "[", let (label, urlStr, endIdx) = parseLink(chars, from: i) {
+                if let url = URL(string: urlStr),
+                   let scheme = url.scheme?.lowercased(),
+                   (scheme == "https" || scheme == "http" || scheme == "mailto") {
+                    flushBuffer()
+                    var linkAttr = parseInline(label, fontSize: fontSize, baseBold: baseBold, baseItalic: baseItalic, baseStrikethrough: baseStrikethrough)
+                    linkAttr.link = url
+                    linkAttr.foregroundColor = MOTheme.sky
+                    result.append(linkAttr)
+                    i = endIdx
+                    continue
+                }
+            }
+
+            // 4. Bold + Italic ***...***
+            if i + 2 < n && chars[i] == "*" && chars[i + 1] == "*" && chars[i + 2] == "*" {
+                if let closeIdx = findClosingToken(chars, token: ["*", "*", "*"], from: i + 3), closeIdx > i + 3 {
+                    flushBuffer()
+                    let inner = String(chars[(i + 3)..<closeIdx])
+                    result.append(parseInline(inner, fontSize: fontSize, baseBold: true, baseItalic: true, baseStrikethrough: baseStrikethrough))
+                    i = closeIdx + 3
+                    continue
+                }
+            }
+
+            // 5. Bold **...** (CJK punctuation safe)
+            if i + 1 < n && chars[i] == "*" && chars[i + 1] == "*" {
+                if let closeIdx = findClosingToken(chars, token: ["*", "*"], from: i + 2), closeIdx > i + 2 {
+                    let inner = String(chars[(i + 2)..<closeIdx])
+                    if !inner.trimmingCharacters(in: .whitespaces).isEmpty {
+                        flushBuffer()
+                        result.append(parseInline(inner, fontSize: fontSize, baseBold: true, baseItalic: baseItalic, baseStrikethrough: baseStrikethrough))
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+            }
+
+            // 6. Bold __...__ (identifier-boundary protected)
+            if i + 1 < n && chars[i] == "_" && chars[i + 1] == "_",
+               (i == 0 || !isIdentChar(chars[i - 1])) {
+                if let closeIdx = findClosingToken(chars, token: ["_", "_"], from: i + 2),
+                   closeIdx > i + 2,
+                   (closeIdx + 2 >= n || !isIdentChar(chars[closeIdx + 2])) {
+                    let inner = String(chars[(i + 2)..<closeIdx])
+                    if !inner.trimmingCharacters(in: .whitespaces).isEmpty {
+                        flushBuffer()
+                        result.append(parseInline(inner, fontSize: fontSize, baseBold: true, baseItalic: baseItalic, baseStrikethrough: baseStrikethrough))
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+            }
+
+            // 7. Strikethrough ~~...~~
+            if i + 1 < n && chars[i] == "~" && chars[i + 1] == "~" {
+                if let closeIdx = findClosingToken(chars, token: ["~", "~"], from: i + 2), closeIdx > i + 2 {
+                    flushBuffer()
+                    let inner = String(chars[(i + 2)..<closeIdx])
+                    result.append(parseInline(inner, fontSize: fontSize, baseBold: baseBold, baseItalic: baseItalic, baseStrikethrough: true))
+                    i = closeIdx + 2
+                    continue
+                }
+            }
+
+            // 8. Italic *...* (must not open on space or double **)
+            if ch == "*", i + 1 < n, chars[i + 1] != " ", chars[i + 1] != "*" {
+                if let closeIdx = findSingleClosingDelimiter(chars, delim: "*", from: i + 1), closeIdx > i + 1 {
+                    flushBuffer()
+                    let inner = String(chars[(i + 1)..<closeIdx])
+                    result.append(parseInline(inner, fontSize: fontSize, baseBold: baseBold, baseItalic: true, baseStrikethrough: baseStrikethrough))
+                    i = closeIdx + 1
+                    continue
+                }
+            }
+
+            // 9. Italic _..._ (identifier-boundary protected so snake_case symbols stay untouched)
+            if ch == "_", i + 1 < n, chars[i + 1] != " ", chars[i + 1] != "_",
+               (i == 0 || !isIdentChar(chars[i - 1])) {
+                if let closeIdx = findSingleClosingDelimiter(chars, delim: "_", from: i + 1),
+                   closeIdx > i + 1,
+                   (closeIdx + 1 >= n || !isIdentChar(chars[closeIdx + 1])) {
+                    flushBuffer()
+                    let inner = String(chars[(i + 1)..<closeIdx])
+                    result.append(parseInline(inner, fontSize: fontSize, baseBold: baseBold, baseItalic: true, baseStrikethrough: baseStrikethrough))
+                    i = closeIdx + 1
+                    continue
+                }
+            }
+
+            buffer.append(ch)
+            i += 1
+        }
+
+        flushBuffer()
+        return result
+    }
+
+    private static func findClosingToken(_ chars: [Character], token: [Character], from start: Int) -> Int? {
+        let m = token.count
+        guard start + m <= chars.count else { return nil }
+        let skipBackticks = (token.first != "`")
+        var j = start
+        while j + m <= chars.count {
+            if chars[j] == "\\" {
+                j += 2
+                continue
+            }
+            if skipBackticks && chars[j] == "`" {
+                var ticks = 0
+                while j + ticks < chars.count && chars[j + ticks] == "`" {
+                    ticks += 1
+                }
+                if let endCode = findClosingToken(chars, token: Array(repeating: "`", count: ticks), from: j + ticks) {
+                    j = endCode + ticks
+                    continue
+                }
+            }
+            var matched = true
+            for k in 0..<m {
+                if chars[j + k] != token[k] {
+                    matched = false
+                    break
+                }
+            }
+            if matched { return j }
+            j += 1
+        }
+        return nil
+    }
+
+    private static func findSingleClosingDelimiter(_ chars: [Character], delim: Character, from start: Int) -> Int? {
+        var j = start
+        while j < chars.count {
+            if chars[j] == "\\" {
+                j += 2
+                continue
+            }
+            if chars[j] == "`" {
+                // Skip over inline code spans
+                if let endCode = findClosingToken(chars, token: ["`"], from: j + 1) {
+                    j = endCode + 1
+                    continue
+                }
+            }
+            if chars[j] == delim {
+                // Avoid matching part of ** or __
+                let isDouble = (j + 1 < chars.count && chars[j + 1] == delim)
+                if !isDouble && chars[j - 1] != " " {
+                    return j
+                }
+                if isDouble {
+                    j += 2
+                    continue
+                }
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    private static func parseLink(_ chars: [Character], from start: Int) -> (String, String, Int)? {
+        guard start < chars.count, chars[start] == "[" else { return nil }
+        var j = start + 1
+        var depth = 1
+        while j < chars.count && depth > 0 {
+            if chars[j] == "\\" { j += 2; continue }
+            if chars[j] == "[" { depth += 1 }
+            else if chars[j] == "]" { depth -= 1 }
+            if depth > 0 { j += 1 }
+        }
+        guard depth == 0, j + 1 < chars.count, chars[j + 1] == "(" else { return nil }
+        let label = String(chars[(start + 1)..<j])
+        var k = j + 2
+        var parenDepth = 1
+        while k < chars.count && parenDepth > 0 {
+            if chars[k] == "(" { parenDepth += 1 }
+            else if chars[k] == ")" { parenDepth -= 1 }
+            if parenDepth > 0 { k += 1 }
+        }
+        guard parenDepth == 0 else { return nil }
+        let urlStr = String(chars[(j + 2)..<k]).trimmingCharacters(in: .whitespaces)
+        guard !label.isEmpty && !urlStr.isEmpty else { return nil }
+        return (label, urlStr, k + 1)
+    }
+}

@@ -1126,11 +1126,8 @@ public struct IPhoneCareView: View {
                         .font(.caption)
                         .foregroundStyle(MOTheme.gold)
                         .padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(aiRecord.note)
-                            .font(.caption)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        MOMarkdownView(aiRecord.note, fontSize: 12, accentColor: MOTheme.gold, blockSpacing: 5)
                         Text("MO AI · \(aiRecord.model)")
                             .font(.system(size: 9.5, design: .monospaced))
                             .foregroundStyle(.secondary)
@@ -1297,7 +1294,7 @@ public struct IPhoneCareView: View {
             if let aiRecord {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "sparkles").font(.caption).foregroundStyle(MOTheme.gold).padding(.top, 2)
-                    Text(aiRecord.note).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    MOMarkdownView(aiRecord.note, fontSize: 12, accentColor: MOTheme.gold, blockSpacing: 5)
                 }
                 .padding(9)
                 .background(MOTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
@@ -1561,10 +1558,7 @@ public struct IPhoneCareView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label(l10n.t("AI 深度会诊结论", "AI Deep Diagnosis Report"), systemImage: "doc.richtext")
                             .font(.headline)
-                        Text(state.iphoneAIDeepReport)
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        MOMarkdownView(state.iphoneAIDeepReport, fontSize: 13, accentColor: MOTheme.gold, blockSpacing: 8)
                     }
                 }
             }
@@ -1584,10 +1578,14 @@ public struct IPhoneCareView: View {
                                         Text(msg.isUser ? l10n.t("你", "You") : "MO AI")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.secondary)
-                                        Text(msg.text)
-                                            .font(.callout)
-                                            .textSelection(.enabled)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                        if msg.isUser {
+                                            Text(msg.text)
+                                                .font(.callout)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        } else {
+                                            MOMarkdownView(msg.text, fontSize: 13, accentColor: MOTheme.gold, blockSpacing: 7)
+                                        }
                                     }
                                     .padding(11)
                                     .background(

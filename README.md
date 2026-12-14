@@ -10,7 +10,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
 [![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
 [![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
-[![Release](https://img.shields.io/badge/Release-v1.3.0-2E6BFF)](./ReleaseNote.md)
+[![Release](https://img.shields.io/badge/Release-v1.3.1-2E6BFF)](./ReleaseNote.md)
 
 [核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [iPhone 体检](#iphone-深度体检与双轨空间减负) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
 
@@ -140,9 +140,9 @@
 
 ### 方式一：下载官方公证 DMG（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.3.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.3.1-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
 2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
-3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.3.0`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并自动干净退出重启。
+3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.3.1`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并自动干净退出重启。
 
 ### 方式二：从源码编译
 
@@ -236,7 +236,7 @@ MO-Clean/
 <details>
 <summary><strong>Q5：下载后的 DMG 会触发 macOS「无法验证开发者」或「已损坏」弹窗吗？</strong></summary>
 
-不会。官方 GitHub Releases 发布的 `MO-Clean-1.3.0-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
+不会。官方 GitHub Releases 发布的 `MO-Clean-1.3.1-arm64.dmg` 均经 Apple 官方 `Developer ID Application (PQU5QBQ649)` 签名、开启 Hardened Runtime 并通过 Apple Notary Service 公证与离线票据装订，macOS Gatekeeper 直接放行。
 </details>
 
 <details>
@@ -276,6 +276,11 @@ MO-Clean 的实现严格落在 Google 官方许可与文档规范内：
 ## 版本发布记录（Release Notes）
 
 > 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.3.1`（2026-12-15）
+
+- **原生 Markdown 渲染全覆盖**：内置中英文标点安全、保护系统下划线符号的原生 SwiftUI Markdown 渲染器，彻底解决「问问 AI 能不能删」、AI 辅助诊断报告及 iPhone 体检 AI 回复中原始 `**` / `` ` `` 符号外露的问题；同时移除 AI 可行性复核页脚冗余的「已持久化保存」提示。
+- **「SSD 异常写盘深度取证」UI 重构**：新增顶部 3 格核心概览 KPI 卡片与「7 天写盘排行 / 单进程告警」胶囊视图切换；7 天排行加入写入占比热力条与等宽列对齐；单进程告警按进程聚合 `×N` 次数、统一 GB / 秒级可读单位，并将底层热点调用栈收纳入点击展开抽屉。
 
 ### `v1.3.0`（2026-12-14）
 

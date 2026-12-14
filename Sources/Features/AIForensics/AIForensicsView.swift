@@ -407,10 +407,7 @@ public struct AIForensicsView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Label(l10n.t("AI 辅助深度诊断报告（\(state.llmConfig.model) · \(state.llmConfig.reasoningEffort.shortLabel)）", "AI Diagnostic Synthesis (\(state.llmConfig.model) · \(state.llmConfig.reasoningEffort.shortLabel))"), systemImage: "doc.richtext")
                                 .font(.headline)
-                            Text(state.aiDeepReport)
-                                .font(.callout)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
+                            MOMarkdownView(state.aiDeepReport, fontSize: 13, accentColor: MOTheme.emerald, blockSpacing: 8)
                         }
                     }
                 }
@@ -434,10 +431,14 @@ public struct AIForensicsView: View {
                                             Text(msg.isUser ? l10n.t("你", "You") : "MO AI")
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.secondary)
-                                            Text(msg.text)
-                                                .font(.callout)
-                                                .textSelection(.enabled)
-                                                .fixedSize(horizontal: false, vertical: true)
+                                            if msg.isUser {
+                                                Text(msg.text)
+                                                    .font(.callout)
+                                                    .textSelection(.enabled)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            } else {
+                                                MOMarkdownView(msg.text, fontSize: 13, accentColor: MOTheme.emerald, blockSpacing: 7)
+                                            }
                                         }
                                         .padding(12)
                                         .background(
