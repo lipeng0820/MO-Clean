@@ -153,25 +153,43 @@ public struct ProcessLogShare: Identifiable, Codable, Sendable {
     public let sharePercent: Double
 }
 
+public struct AttributedChildWrite: Codable, Sendable, Equatable {
+    public let processName: String
+    public let writtenGB: Double
+    public let samples: Int
+
+    public init(processName: String, writtenGB: Double, samples: Int) {
+        self.processName = processName
+        self.writtenGB = writtenGB
+        self.samples = samples
+    }
+}
+
 public struct DailyDiskWriter: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let processName: String
     public let writtenGB: Double
     public let samples: Int
     public let segmentCount: Int
+    public let coalitionBundleID: String?
+    public let attributedChildren: [AttributedChildWrite]
 
     public init(
         id: String? = nil,
         processName: String,
         writtenGB: Double,
         samples: Int,
-        segmentCount: Int = 1
+        segmentCount: Int = 1,
+        coalitionBundleID: String? = nil,
+        attributedChildren: [AttributedChildWrite] = []
     ) {
         self.id = id ?? "\(processName)#\(samples)#\(segmentCount)"
         self.processName = processName
         self.writtenGB = writtenGB
         self.samples = samples
         self.segmentCount = segmentCount
+        self.coalitionBundleID = coalitionBundleID
+        self.attributedChildren = attributedChildren
     }
 }
 
@@ -184,6 +202,65 @@ public struct DailyDiskWriteReport: Identifiable, Codable, Sendable, Equatable {
     public let stepMB: Double
     public let totalWrittenGB: Double
     public let writers: [DailyDiskWriter]
+}
+
+public struct PersistentDiskWriter: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let displayName: String
+    public let bundleID: String?
+    public let totalGB: Double
+    public let activeDays: Int
+    public let highWriteDays: Int
+    public let consecutiveHighDays: Int
+    public let peakDayGB: Double
+    public let latestDayGB: Double
+    public let coveredDays: Int
+    public let childContributionGB: Double
+    public let childProcessNames: [String]
+    public let isSystemExpected: Bool
+    public let rootCauseTagZH: String?
+    public let rootCauseTagEN: String?
+    public let evidencePaths: [String]
+}
+
+public struct DiskWriteAlertSummary: Identifiable, Codable, Sendable, Equatable {
+    public let id: String // full file path
+    public let fileName: String
+    public let path: String
+    public let command: String
+    public let bundleID: String?
+    public let coalitionLabel: String?
+    public let appVersion: String?
+    public let startTimeText: String
+    public let endTimeText: String
+    public let writesMB: Double
+    public let durationSeconds: Double
+    public let avgKBPerSec: Double
+    public let heaviestStackHint: String
+    public let suspectedPattern: String // leveldb_compaction, zip_extract_loop, updater_download, sqlite_write, xlog_logging, mmap_rebuild, unknown
+    public let patternLabelZH: String
+    public let patternLabelEN: String
+    public let modifiedAt: Date
+}
+
+public struct ShipItLoopFinding: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let bundleID: String
+    public let appName: String
+    public let targetAppPath: String
+    public let installedVersion: String?
+    public let pendingVersion: String?
+    public let requestsLast24h: Int
+    public let requestsLast7d: Int
+    public let totalHistoricalRequests: Int
+    public let totalCompletedInstalls: Int
+    public let lastRequestTimeText: String
+    public let stagedPayloadMB: Double
+    public let estimatedDailyWasteGB: Double
+    public let estimatedLifetimeWasteGB: Double
+    public let shipItLogPath: String
+    public let shipItCacheDir: String
+    public let isAppCurrentlyRunning: Bool
 }
 
 public struct LogForensicsInfo: Codable, Sendable {
@@ -199,6 +276,9 @@ public struct LogForensicsInfo: Codable, Sendable {
     public let liveTopProcesses: [ProcessLogShare]
     public let topDailyDiskWriters: [DailyDiskWriter]
     public let dailyDiskWriteReports: [DailyDiskWriteReport]
+    public let persistentDiskWriters: [PersistentDiskWriter]
+    public let diskWriteAlerts: [DiskWriteAlertSummary]
+    public let shipItLoops: [ShipItLoopFinding]
     public let persistFolderMB: Double
     public let specialFolderMB: Double
 }

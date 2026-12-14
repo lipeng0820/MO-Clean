@@ -333,7 +333,22 @@ public struct AuditModulesView: View {
                                         .font(.system(size: 12, design: .monospaced))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
-                                    if w.segmentCount > 1 {
+                                    if !w.attributedChildren.isEmpty {
+                                        let childTotal = w.attributedChildren.reduce(0.0) { $0 + $1.writtenGB }
+                                        let firstChild = w.attributedChildren[0].processName
+                                        let extra = w.attributedChildren.count - 1
+                                        let pillText = extra > 0
+                                            ? l10n.t("含 \(firstChild) 等 \(String(format: "%.1f", childTotal))G", "+\(firstChild) & \(extra) (\(String(format: "%.1f", childTotal))G)")
+                                            : l10n.t("含 \(firstChild) \(String(format: "%.1f", childTotal))G", "+\(firstChild) \(String(format: "%.1f", childTotal))G")
+                                        let detailList = w.attributedChildren.map { "\($0.processName): \(String(format: "%.2f", $0.writtenGB)) GB" }.joined(separator: ", ")
+                                        Text(pillText)
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(MOTheme.amber.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(MOTheme.amber)
+                                            .help(l10n.t("按 Resource Coalition 已将子进程写入合并归账至宿主应用：\(detailList)", "Child utility writes merged by Resource Coalition: \(detailList)"))
+                                    } else if w.segmentCount > 1 {
                                         Text(l10n.t("\(w.segmentCount)段合并", "\(w.segmentCount) segs"))
                                             .font(.system(size: 9, weight: .semibold))
                                             .padding(.horizontal, 5)
@@ -355,6 +370,8 @@ public struct AuditModulesView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
 
+            diskWriteForensicsCard(snap)
+
             GlassCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(l10n.t("当前 CPU Top 进程（自动识别疑似僵死空转）", "Top Live CPU Processes"), systemImage: "cpu")
@@ -374,6 +391,156 @@ public struct AuditModulesView: View {
                             Text(String(format: "%.1f%% CPU · %.0f MB · %@", p.cpuPercent, p.rssMB, p.elapsed))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func diskWriteForensicsCard(_ snap: AuditSnapshot) -> some View {
+        let loops = snap.logs.shipItLoops
+        let persistentNonSys = snap.logs.persistentDiskWriters.filter { !$0.isSystemExpected && ($0.totalGB >= 15.0 || $0.highWriteDays >= 2 || $0.latestDayGB >= 10.0) }
+        let alerts = snap.logs.diskWriteAlerts
+
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Label(
+                        l10n.t("SSD 异常写盘深度取证（更新循环 · 7 天趋势 · 超限堆栈）", "SSD Write Forensics (Updater Loops · 7d Trends · Violation Stacks)"),
+                        systemImage: "waveform.path.ecg.rectangle"
+                    )
+                    .font(.headline)
+                    Spacer()
+                    if !alerts.isEmpty {
+                        Text(l10n.t("\(alerts.count) 条单进程写盘告警", "\(alerts.count) process write alerts"))
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(MOTheme.amber.opacity(0.16), in: Capsule())
+                            .foregroundStyle(MOTheme.amber)
+                    }
+                }
+
+                if loops.isEmpty && persistentNonSys.isEmpty && alerts.isEmpty {
+                    Text(l10n.t("近 7 天未检测到自动更新写盘死循环或持续异常写盘大户，SSD 写入状态平稳。", "No auto-updater write loops or sustained abnormal SSD writers detected over the last 7 days."))
+                        .font(.caption)
+                        .foregroundStyle(MOTheme.emerald)
+                } else {
+                    // 1. Active Electron / Squirrel ShipIt Loops
+                    if !loops.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(loops) { loop in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                            .foregroundStyle(MOTheme.coral)
+                                        Text(loop.appName)
+                                            .font(.subheadline.weight(.semibold))
+                                        if let cur = loop.installedVersion, let pend = loop.pendingVersion, cur != pend {
+                                            Text("\(cur) → \(pend)")
+                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1)
+                                                .background(MOTheme.sky.opacity(0.14), in: Capsule())
+                                                .foregroundStyle(MOTheme.sky)
+                                        }
+                                        Text(l10n.t("自动更新写盘死循环", "Updater Write Loop"))
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(MOTheme.coral.opacity(0.18), in: Capsule())
+                                            .foregroundStyle(MOTheme.coral)
+                                        Spacer()
+                                        Text(String(format: l10n.t("日耗 ~%.1f GB", "~%.1f GB/day"), loop.estimatedDailyWasteGB))
+                                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(MOTheme.coral)
+                                    }
+                                    Text(l10n.t(
+                                        "近 24h ShipIt 空转 \(loop.requestsLast24h) 次（历史累计 \(loop.totalHistoricalRequests) 次 / 仅完成 \(loop.totalCompletedInstalls) 次 · 估算累计多写 ~\(String(format: "%.0f", loop.estimatedLifetimeWasteGB)) GB · 最近 \(loop.lastRequestTimeText)）。请完全退出并重启该应用完成待装更新。",
+                                        "ShipIt fired \(loop.requestsLast24h)x in 24h (\(loop.totalHistoricalRequests) total / \(loop.totalCompletedInstalls) completed · est. ~\(String(format: "%.0f", loop.estimatedLifetimeWasteGB)) GB lifetime waste · last \(loop.lastRequestTimeText)). Quit & relaunch the app to finish updating."
+                                    ))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(10)
+                                .background(MOTheme.coral.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                    }
+
+                    // 2. Multi-Day Persistent Non-System Heavy Writers
+                    if !persistentNonSys.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.t("近 7 天持续高频写盘应用（已自动合并子进程归属）", "Persistent Heavy Writers (7d · Coalition-Merged)"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(persistentNonSys.prefix(5)) { w in
+                                let statsText = l10n.isChinese
+                                    ? String(format: "%d天累计 %.1f GB · %d天≥8G · 峰值 %.1fG", w.coveredDays, w.totalGB, w.highWriteDays, w.peakDayGB)
+                                    : String(format: "%.1f GB/%dd · %dd≥8G · peak %.1fG", w.totalGB, w.coveredDays, w.highWriteDays, w.peakDayGB)
+                                HStack(spacing: 8) {
+                                    Text(w.displayName)
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .lineLimit(1)
+                                    if let cause = l10n.isChinese ? w.rootCauseTagZH : w.rootCauseTagEN {
+                                        Text(cause)
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(MOTheme.amber.opacity(0.15), in: Capsule())
+                                            .foregroundStyle(MOTheme.amber)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 6)
+                                    Text(statsText)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(w.totalGB >= 50 ? MOTheme.coral : .secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Recent Single-Process Disk Write Violation Alerts (with Heaviest Stack)
+                    if !alerts.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.t("近期单进程写盘超限告警与热点调用栈", "Recent Process Disk-Write Violation Alerts & Hot Stacks"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(alerts.prefix(5)) { a in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(a.command)
+                                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        if let coal = a.coalitionLabel,
+                                           coal.contains("."),
+                                           coal.lowercased() != a.bundleID?.lowercased() {
+                                            Text("← \(coal)")
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundStyle(MOTheme.sky)
+                                        }
+                                        Text(l10n.isChinese ? a.patternLabelZH : a.patternLabelEN)
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.primary.opacity(0.07), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                        Spacer(minLength: 4)
+                                        let hrs = a.durationSeconds / 3600.0
+                                        Text(String(format: "%.0f MB / %.1fh · %@", a.writesMB, hrs, a.endTimeText))
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(a.writesMB >= 4000 ? MOTheme.amber : .secondary)
+                                    }
+                                    Text(a.heaviestStackHint)
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                .padding(.vertical, 2)
+                            }
                         }
                     }
                 }

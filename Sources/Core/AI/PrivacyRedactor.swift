@@ -66,7 +66,26 @@ public enum PrivacyRedactor {
                 "shell_fork_spikes": snapshot.logs.shellForkSpikes,
                 "top_log_emitters": snapshot.logs.topLogEmitters.prefix(8).map { "\($0.processName): \(Int($0.sizeMB))MB" },
                 "disk_write_window": snapshot.logs.dailyDiskWriteReports.first?.dateRangeLabel ?? "N/A",
-                "top_daily_disk_writers": snapshot.logs.topDailyDiskWriters.prefix(8).map { "\($0.processName): \(round2($0.writtenGB))GB\($0.segmentCount > 1 ? " (\($0.segmentCount) segments merged)" : "")" },
+                "top_daily_disk_writers": snapshot.logs.topDailyDiskWriters.prefix(8).map { w -> String in
+                    var parts: [String] = []
+                    if w.segmentCount > 1 { parts.append("\(w.segmentCount) segments merged") }
+                    if !w.attributedChildren.isEmpty {
+                        let cStr = w.attributedChildren.map { "\($0.processName) \(round2($0.writtenGB))GB" }.joined(separator: "+")
+                        parts.append("incl. \(cStr)")
+                    }
+                    let suffix = parts.isEmpty ? "" : " (\(parts.joined(separator: "; ")))"
+                    return "\(w.processName): \(round2(w.writtenGB))GB\(suffix)"
+                },
+                "persistent_disk_writers_7d": snapshot.logs.persistentDiskWriters.prefix(8).map { w in
+                    "\(w.displayName): \(round2(w.totalGB))GB/\(w.coveredDays)d (\(w.highWriteDays)d >=8GB, peak \(round2(w.peakDayGB))GB\(w.childContributionGB >= 1 ? ", incl. children \(round2(w.childContributionGB))GB" : "")\(w.rootCauseTagEN.map { ", cause=\($0)" } ?? "")\(w.isSystemExpected ? ", system" : ""))"
+                },
+                "disk_write_violation_alert_count": snapshot.baseline.diskWriteAlertCount,
+                "recent_disk_write_alerts": snapshot.logs.diskWriteAlerts.prefix(6).map { a in
+                    "\(a.command)\(a.coalitionLabel.map { " [coalition:\($0)]" } ?? ""): \(Int(a.writesMB.rounded()))MB in \(Int(a.durationSeconds.rounded()))s (\(a.suspectedPattern): \(a.heaviestStackHint))"
+                },
+                "shipit_updater_loops": snapshot.logs.shipItLoops.map { l in
+                    "\(l.appName) (\(l.bundleID), \(l.installedVersion ?? "?")->\(l.pendingVersion ?? "?")): \(l.requestsLast24h) req/24h, \(l.totalHistoricalRequests) historical/\(l.totalCompletedInstalls) completed, est ~\(round2(l.estimatedDailyWasteGB))GB/day (~\(Int(l.estimatedLifetimeWasteGB.rounded()))GB lifetime)"
+                },
                 "suspected_cpu_spinners": snapshot.baseline.suspectedSpinners.map { "\($0.command) (pid \($0.pid), \(Int($0.cpuPercent))% CPU, \($0.elapsed))" }
             ],
             "overnight_and_services": [

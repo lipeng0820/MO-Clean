@@ -173,8 +173,11 @@ public enum SystemBaselineProbe {
                 let cat: String
                 if lower.contains("panic") || lower.contains("watchdog") { cat = "panic" }
                 else if lower.contains("jetsam") { cat = "jetsam" }
-                else if lower.contains("disk writes") { cat = "diskWrites" }
+                else if lower.hasPrefix("disk writes_") { cat = "diskWriteRollup" }
                 else if lower.contains("cpu_resource") { cat = "cpuResource" }
+                else if lower.hasSuffix(".diag") && !dir.hasSuffix("/Retired") && diagHeaderIndicatesDiskWrites(atPath: path) {
+                    cat = "diskWrites"
+                }
                 else { cat = "other" }
 
                 if cat != "other" || lower.hasSuffix(".diag") || lower.hasSuffix(".ips") {
@@ -184,5 +187,23 @@ public enum SystemBaselineProbe {
         }
         list.sort { $0.modifiedAt > $1.modifiedAt }
         return list
+    }
+
+    /// Peeks the first 1.5 KB of a `.diag` report to accurately classify single-process
+    /// macOS disk-write violation alerts (e.g. `Antigravity_*.diag`, `ditto_*.diag`, `WeType_*.diag`)
+    /// whose filenames do not contain `"disk writes"`.
+    private static func diagHeaderIndicatesDiskWrites(atPath path: String) -> Bool {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount: 1536),
+              let snippet = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
+            return false
+        }
+        for line in snippet.components(separatedBy: .newlines) {
+            if line.hasPrefix("Event:") {
+                return line.lowercased().contains("disk writes")
+            }
+        }
+        return false
     }
 }

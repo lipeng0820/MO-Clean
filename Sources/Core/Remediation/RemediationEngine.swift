@@ -78,6 +78,125 @@ public enum RemediationEngine {
             ))
         }
 
+        // 2b. Active Electron / Squirrel ShipIt Auto-Update Write Loops
+        let loopBundles = Set(snapshot.logs.shipItLoops.map { $0.bundleID.lowercased() })
+        for loop in snapshot.logs.shipItLoops {
+            let id = "shipit.loop.\(loop.bundleID.lowercased())"
+            let verTransition: String = {
+                if let cur = loop.installedVersion, let pend = loop.pendingVersion, cur != pend {
+                    return "\(cur) → \(pend)"
+                }
+                if let pend = loop.pendingVersion { return "→ \(pend)" }
+                return ""
+            }()
+            let safeAppName = loop.appName.replacingOccurrences(of: "\"", with: "")
+            let safeAppPath = loop.targetAppPath.replacingOccurrences(of: "\"", with: "")
+            let cmd = "osascript -e 'tell application \"\(safeAppName)\" to quit'; sleep 6; open -a \"\(safeAppPath)\""
+            let tier = (loop.estimatedDailyWasteGB >= 10.0 || loop.requestsLast24h >= 12) ? "P0" : "P1"
+
+            let titleZH = verTransition.isEmpty
+                ? "结束 \(loop.appName) 自动更新写盘死循环（日耗 ~\(String(format: "%.1f", loop.estimatedDailyWasteGB)) GB）"
+                : "完成 \(loop.appName) 待装更新 \(verTransition)（止损日耗 ~\(String(format: "%.1f", loop.estimatedDailyWasteGB)) GB）"
+            let titleEN = verTransition.isEmpty
+                ? "Stop \(loop.appName) updater write loop (~\(String(format: "%.1f", loop.estimatedDailyWasteGB)) GB/day)"
+                : "Finish \(loop.appName) pending update \(verTransition) (stops ~\(String(format: "%.1f", loop.estimatedDailyWasteGB)) GB/day)"
+
+            let impactZH = String(
+                format: "近 24 小时 ShipIt 已空转 %d 次（历史累计 %d 次 / 仅完成 %d 次，估算累计多写 %.0f GB）。因应用常驻未重启，每小时反复重写安装包并调用 ditto 解压；优雅退出并重启即可完成更新、立即停写。",
+                loop.requestsLast24h, loop.totalHistoricalRequests, loop.totalCompletedInstalls, loop.estimatedLifetimeWasteGB
+            )
+            let impactEN = String(
+                format: "ShipIt fired %d install requests in 24h (%d total vs %d completed; ~%.0f GB lifetime SSD waste). Keeping the app open makes Squirrel re-stage & unzip every hour; a graceful quit & relaunch applies the update and stops the loop.",
+                loop.requestsLast24h, loop.totalHistoricalRequests, loop.totalCompletedInstalls, loop.estimatedLifetimeWasteGB
+            )
+
+            items.append(InterventionItem(
+                id: id,
+                tier: tier,
+                categoryZH: "自动更新死循环",
+                categoryEN: "Updater Write Loop",
+                titleZH: titleZH,
+                titleEN: titleEN,
+                impactZH: impactZH,
+                impactEN: impactEN,
+                estimatedReclaimBytes: Int64(max(0, loop.stagedPayloadMB) * 1_000_000),
+                paths: [loop.targetAppPath, loop.shipItLogPath, loop.shipItCacheDir],
+                command: cmd,
+                requiresRoot: false,
+                guardrailStatus: .requiresGracefulRestart,
+                guardrailProofZH: "使用 AppleScript 温和请求应用退出（会保留未保存提示，绝不强杀），等待 ShipIt 自动替换新版后重新打开；也可直接手动 Cmd+Q 重启应用。",
+                guardrailProofEN: "Uses gentle AppleScript quit (preserves unsaved-document prompts, never kill -9) so ShipIt finishes swapping the bundle, then reopens the app. You can also manually Cmd+Q and relaunch.",
+                rollbackHintZH: "纯应用重启与官方安装包切换，不删除任何用户项目或配置数据。",
+                rollbackHintEN: "Standard app relaunch and official updater swap; zero user projects or settings are touched.",
+                backupSourcePaths: [],
+                isSelected: false, // Conservative: never quit a running app unless user explicitly opts in
+                isWhitelisted: whitelistedIDs.contains(id)
+            ))
+        }
+
+        // 2c. Persistent Abnormal Non-System SSD Writers (Multi-Day Forensics)
+        for writer in snapshot.logs.persistentDiskWriters {
+            guard !writer.isSystemExpected else { continue }
+            if let b = writer.bundleID?.lowercased(), loopBundles.contains(b) { continue }
+            guard (writer.totalGB >= 30.0 && writer.highWriteDays >= 2) || writer.latestDayGB >= 15.0 else { continue }
+
+            let id = "diskwriter.heavy.\(writer.id)"
+            let tier = (writer.totalGB >= 50.0 || writer.latestDayGB >= 18.0) ? "P1" : "P2"
+            let causeSuffixZH = writer.rootCauseTagZH.map { " · 根因：\($0)" } ?? ""
+            let causeSuffixEN = writer.rootCauseTagEN.map { " · Cause: \($0)" } ?? ""
+            let childSuffixZH = writer.childContributionGB >= 1.0
+                ? String(format: "（含子进程 %@ %.1f GB）", writer.childProcessNames.joined(separator: "/"), writer.childContributionGB)
+                : ""
+            let childSuffixEN = writer.childContributionGB >= 1.0
+                ? String(format: " (incl. %@ %.1f GB)", writer.childProcessNames.joined(separator: "/"), writer.childContributionGB)
+                : ""
+
+            let lowerCauseEN = writer.rootCauseTagEN?.lowercased() ?? ""
+            let isLevelDB = lowerCauseEN.contains("leveldb")
+            let isUpdaterOrZip = lowerCauseEN.contains("updater") || lowerCauseEN.contains("zip extraction")
+            let guideZH: String = {
+                if isLevelDB {
+                    return "建议在该应用设置中关闭云端词库/大库实时同步，或备份后重建膨胀的本地数据库；同时关注官方客户端更新以修复 LevelDB 写放大。"
+                }
+                if isUpdaterOrZip {
+                    return "检测到自动更新器反复下载或解压安装包（如 Squirrel/ShipIt + ditto），请完全退出并重启该应用以完成待装更新，或在设置中关闭后台自动更新。"
+                }
+                return "建议在应用内调低缓存上限、关闭自动下载/高频历史采样或检查是否存在异常同步循环，切勿盲目删除运行中数据库。"
+            }()
+            let guideEN: String = {
+                if isLevelDB {
+                    return "Disable cloud dictionary/DB live sync in app settings or rebuild the bloated local LevelDB after backup, and check for a client update fixing write amplification."
+                }
+                if isUpdaterOrZip {
+                    return "Detected repeated updater staging/unzip writes (e.g. Squirrel/ShipIt + ditto). Fully quit and relaunch the app to apply any pending update, or disable background auto-updates."
+                }
+                return "Cap cache size, disable auto-download or high-frequency history sampling inside app preferences; do not force-delete live databases."
+            }()
+
+            items.append(InterventionItem(
+                id: id,
+                tier: tier,
+                categoryZH: "持续异常写盘",
+                categoryEN: "Heavy SSD Writer",
+                titleZH: String(format: "治理持续写盘大户：%@（近 %d 天写 %.1f GB）", writer.displayName, writer.coveredDays, writer.totalGB),
+                titleEN: String(format: "Investigate Heavy SSD Writer: %@ (%.1f GB / %dd)", writer.displayName, writer.totalGB, writer.coveredDays),
+                impactZH: String(format: "近 %d 天有 %d 天写盘 ≥8 GB（峰值 %.1f GB/天，最近 %.1f GB）%@%@。%@", writer.coveredDays, writer.highWriteDays, writer.peakDayGB, writer.latestDayGB, childSuffixZH, causeSuffixZH, guideZH),
+                impactEN: String(format: "%d of %d days exceeded 8 GB/day (peak %.1f GB, latest %.1f GB)%@%@. %@", writer.highWriteDays, writer.coveredDays, writer.peakDayGB, writer.latestDayGB, childSuffixEN, causeSuffixEN, guideEN),
+                estimatedReclaimBytes: 0,
+                paths: writer.evidencePaths.isEmpty ? ["/Library/Logs/DiagnosticReports"] : writer.evidencePaths,
+                command: "# Read-only forensic advisory: inspect & adjust settings inside \(writer.displayName)",
+                requiresRoot: false,
+                guardrailStatus: .manualAppSetting,
+                guardrailProofZH: "涉及运行中应用自身数据库/同步配置，五道预检已自动锁定为「人工设置指引」，避免误删用户个人词库或聊天记录。",
+                guardrailProofEN: "Involves a live app's own database or sync settings; locked by guardrails as a manual advisory to protect user data.",
+                rollbackHintZH: "纯诊断提醒，MO 不会自动改动该应用数据。",
+                rollbackHintEN: "Advisory only — MO will not modify this application's files.",
+                backupSourcePaths: [],
+                isSelected: false,
+                isWhitelisted: whitelistedIDs.contains(id)
+            ))
+        }
+
         // 3. Wi-Fi ranked ahead of active Ethernet
         if snapshot.securityNet.wifiAheadOfActiveEthernet {
             let id = "net.ethernet.first"
@@ -242,6 +361,19 @@ public enum ReportExporter {
                 lines.append("- **内置 SSD SMART**：\(snapshot.smart.modelName) · 磨损 \(pct)% · 累计写入 \(String(format: "%.1f", tbw)) TB · 温度 \(snapshot.smart.temperatureCelsius ?? 0)°C · 非正常关机 \(snapshot.smart.unsafeShutdowns ?? 0) 次")
             }
             lines.append("- **日志与进程**：日均统一日志 \(String(format: "%.2f", snapshot.logs.dailyAverageGB)) GB · 实时 \(String(format: "%.0f", snapshot.logs.liveLinesPerSecond)) 条/秒 · PID 创建速率 \(String(format: "%.2f", snapshot.logs.pidSpawnRatePerSecond))/秒 · Load Avg \(String(format: "%.2f", snapshot.baseline.loadAvg5))")
+            if !snapshot.logs.shipItLoops.isEmpty {
+                let loopStr = snapshot.logs.shipItLoops.map {
+                    "\($0.appName)（24h 空转 \($0.requestsLast24h) 次 · 日耗 ~\(String(format: "%.1f", $0.estimatedDailyWasteGB)) GB）"
+                }.joined(separator: "；")
+                lines.append("- **自动更新写盘死循环（高危）**：\(loopStr)")
+            }
+            let heavyNonSys = snapshot.logs.persistentDiskWriters.filter { !$0.isSystemExpected && ($0.totalGB >= 20.0 || $0.highWriteDays >= 2) }
+            if !heavyNonSys.isEmpty {
+                let wStr = heavyNonSys.prefix(4).map {
+                    "\($0.displayName) \(String(format: "%.1f", $0.totalGB)) GB/\($0.coveredDays)天\($0.rootCauseTagZH.map { " [\($0)]" } ?? "")"
+                }.joined(separator: " · ")
+                lines.append("- **近 7 天持续写盘大户**：\(wStr)")
+            }
         } else {
             lines.append("# MO · Mac Health Audit Report")
             lines.append("")

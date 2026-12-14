@@ -43,6 +43,36 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 
 ---
 
+## v1.3.0 — 2026-12-14
+
+> 推出 **SSD 异常写盘深度取证引擎**：支持按 macOS `Resource Coalition` 自动归并子进程写盘、通用检测 Electron/Squirrel `*.ShipIt` 自动更新每小时写盘死循环、解析单进程写盘超限告警与热点调用栈根因，并将近 7 天持续烧盘大户全链路接入五星平静评分、工作台整改建议与 AI 脱敏上下文。
+
+### ✨ 新增功能 (Added)
+
+- **通用 Electron / Squirrel `*.ShipIt` 自动更新死循环检测**
+  - 只读扫描 `~/Library/Caches/*.ShipIt/ShipIt_stderr.log` 与 `ShipItState.plist`，精准识别“长期未重启导致每小时重复重写/解压安装包”的隐蔽烧盘陷阱（当近 24 小时出现 `≥ 4` 次 `install request` 且晚于最近一次安装完成时触发，重启更新完成后自动清零、零误报）。
+  - 自动提取当前版本与待装版本（如 `2.38.0 → 2.40.0`）、24h / 7d / 历史累计空转次数与估算日均/累计 SSD 浪费量，并在工作台生成 `P0/P1` 温和退出重启指引（保守默认不勾选，支持手动 `Cmd+Q` 重启或授权执行）。
+- **`Resource Coalition` 子进程写盘自动归属合并**
+  - 升级 `LogForensicsProbe` 写盘解析器，同时兼容带 Bundle ID 与纯数字 Coalition ID，自动将 `ditto`、`ShipIt`、`bsdtar`、`copy-helper`、`WeTypeInstaller` 等子进程写盘归账至宿主应用，并在「24h SSD 写盘 Top 大户」中以直观胶囊标注子进程贡献（如 `Antigravity · 含 ditto 13.6G`）。
+- **单进程写盘超限告警堆栈自动归因 & 近 7 天持续写盘趋势聚合**
+  - 解析 `/Library/Logs/DiagnosticReports/*.diag` 单进程 `Event: disk writes` 报告的 `Writes`、`Duration`、`Resource Coalition` 与 `Heaviest stack`，自动识别 **LevelDB/LSM 后台压缩写放大**、**压缩包反复解压/打包**、**自动更新器缓存写入**、**SQLite 高频落盘**、**Mars Xlog 刷盘**、**mmap 索引重建** 等典型写盘模式。
+  - 跨近 7 天聚合各应用总写入、高写天数（`≥ 8 GB/天`）、连续高写天数与峰值，自动区分系统正常任务（如 `backupd` / `diskimagesiod`）与第三方持续异常写盘大户，并在「日志与进程」新增 **「SSD 异常写盘深度取证」** 专属液态玻璃卡片。
+- **评分、工作台与 AI 取证全链路接入**
+  - `CalmRatingEngine` 不再仅查看单日第一名，综合评估活跃更新死循环与近 7 天所有非系统持续写盘大户，同步反映至「硬件与 SSD 寿命」与「日志克制与夜间静谧」维度。
+  - `RemediationEngine` 为持续异常写盘大户生成锁定保护的 `P1/P2` 分根因治理建议（区分 LevelDB 写放大、更新器循环与缓存/数据库设置），并同步写入 Markdown 导出报告与 `PrivacyRedactor` AI 脱敏取证 JSON。
+
+### 🐛 问题修复 (Fixed)
+
+- **修复单进程写盘超限告警被误分类为 `"other"` 的缺陷**：此前 `SystemBaselineProbe` 仅凭文件名是否包含 `"disk writes"` 分类，导致 `Antigravity_*.diag`、`ditto_*.diag`、`WeType_*.diag` 等真正的单进程写盘超限报告全部漏计；现通过只读抽检文件前 1.5 KB 头部 `Event: disk writes` 精确识别，并将每日系统汇总 `disk writes_*.diag` 独立归类为 `diskWriteRollup`。
+
+### 🛡️ 安全与隐私 (Security & Privacy)
+
+- **官方签名与公证校验**：正式发行包 `MO-Clean-1.3.0-arm64.dmg`（含内嵌 `libimobiledevice 1.4.0` 动态库）经 Apple `Developer ID Application (PQU5QBQ649)` 深度签名并通过 Apple Notary Service 公证装订（Notarization ID: `106d1c68-f0e9-4a7e-8769-3c8e0f4e60dc`）。
+- **安装包校验（SHA-256）**：
+  - `MO-Clean-1.3.0-arm64.dmg`：`33545e728809fcd2891dcc47e302cc594c41efe8575df6bd9094c3b77918b96a`
+
+---
+
 ## v1.2.1 — 2026-12-13
 
 > 修复在线热更新完成后旧版本进程未能自动退出导致新旧双实例同时运行的问题，并在应用内与 FAQ 补全 Google Antigravity 官方 ACP 合规背书与一手直达链接。

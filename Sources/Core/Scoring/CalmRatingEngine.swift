@@ -54,6 +54,15 @@ public enum CalmRatingEngine {
             hwNotesZH.append("检测到热节流")
             hwNotesEN.append("Thermal throttling detected")
         }
+        let heavyPersistentNonSystem = logs.persistentDiskWriters.filter {
+            !$0.isSystemExpected && ($0.highWriteDays >= 3 || $0.totalGB >= 35.0)
+        }
+        if !logs.shipItLoops.isEmpty || !heavyPersistentNonSystem.isEmpty {
+            let penalty = (!logs.shipItLoops.isEmpty && !heavyPersistentNonSystem.isEmpty) ? 0.6 : 0.4
+            hwStars -= penalty
+            hwNotesZH.append("持续异常写盘加速 SSD 磨损")
+            hwNotesEN.append("Sustained write loop accelerating SSD wear")
+        }
         hwStars = clamp(hwStars)
         let hwDim = DimensionScore(
             key: "hardware",
@@ -153,7 +162,30 @@ public enum CalmRatingEngine {
             lgZH.append("\(logs.quarantineCount) 次 logd 限流隔离")
             lgEN.append("\(logs.quarantineCount) logd quarantine(s)")
         }
-        if let topWriter = logs.topDailyDiskWriters.first, topWriter.writtenGB >= 10.0 {
+        // Active Electron/Squirrel auto-update write loops (hourly silent SSD thrashing)
+        let loopBundles = Set(logs.shipItLoops.map { $0.bundleID.lowercased() })
+        if let worstLoop = logs.shipItLoops.first {
+            lgStars -= 1.0
+            lgZH.append(String(format: "%@ 自动更新死循环 (~%.1f GB/天)", worstLoop.appName, worstLoop.estimatedDailyWasteGB))
+            lgEN.append(String(format: "%@ updater loop (~%.1f GB/day)", worstLoop.appName, worstLoop.estimatedDailyWasteGB))
+        }
+
+        // Persistent multi-day non-system heavy writers (do not only look at .first!)
+        let offendingWriters = logs.persistentDiskWriters.filter { w in
+            guard !w.isSystemExpected else { return false }
+            if let b = w.bundleID?.lowercased(), loopBundles.contains(b) { return false }
+            return w.latestDayGB >= 10.0 || w.highWriteDays >= 2 || w.totalGB >= 30.0
+        }
+        if !offendingWriters.isEmpty {
+            let severe = offendingWriters.contains { $0.latestDayGB >= 15.0 || $0.highWriteDays >= 3 || $0.totalGB >= 50.0 }
+            lgStars -= severe ? 0.8 : 0.5
+            for w in offendingWriters.prefix(2) {
+                lgZH.append(String(format: "%@ %d天写 %.1f GB", w.displayName, w.coveredDays, w.totalGB))
+                lgEN.append(String(format: "%@ %.1f GB/%dd", w.displayName, w.totalGB, w.coveredDays))
+            }
+        } else if logs.shipItLoops.isEmpty,
+                  let topWriter = logs.topDailyDiskWriters.first,
+                  topWriter.writtenGB >= 10.0 {
             lgStars -= 0.5
             lgZH.append(String(format: "%@ 日写 %.1f GB", topWriter.processName, topWriter.writtenGB))
             lgEN.append(String(format: "%@ %.1f GB/day writes", topWriter.processName, topWriter.writtenGB))
