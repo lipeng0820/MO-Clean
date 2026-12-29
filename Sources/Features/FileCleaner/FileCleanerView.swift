@@ -159,9 +159,11 @@ public struct FileCleanerView: View {
         }
         .onAppear {
             state.pruneEmptiedTrashRecords()
+            state.refreshDetectedEcosystems()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state.pruneEmptiedTrashRecords()
+            state.refreshDetectedEcosystems()
         }
     }
 
@@ -187,6 +189,41 @@ public struct FileCleanerView: View {
                     }
 
                     Spacer()
+
+                    let hasDetectedEcosystem = state.detectedEcosystems.contains(where: \.isDetected)
+                    Menu {
+                        ForEach(state.detectedEcosystems.isEmpty ? AppEcosystemRegistry.detectInstalledEcosystems() : state.detectedEcosystems) { eco in
+                            Button {
+                                Task {
+                                    await state.prepareEcosystemUninstallPlan(for: eco.id)
+                                }
+                            } label: {
+                                Label(
+                                    "\(l10n.isChinese ? eco.titleZH : eco.titleEN) — \(l10n.isChinese ? eco.summaryZH : eco.summaryEN)",
+                                    systemImage: eco.isDetected ? "shield.lefthalf.filled.badge.checkmark" : "checkmark.circle"
+                                )
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if state.isPreparingUninstallPlan {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .foregroundStyle(hasDetectedEcosystem ? MOTheme.amber : MOTheme.sky)
+                            }
+                            Text(l10n.t("专项深度卸载", "Suite Removal"))
+                            if hasDetectedEcosystem {
+                                Circle()
+                                    .fill(MOTheme.amber)
+                                    .frame(width: 6, height: 6)
+                            }
+                        }
+                    }
+                    .menuStyle(.borderedButton)
+                    .fixedSize()
+                    .disabled(state.isPreparingUninstallPlan || state.isMovingToTrash)
+                    .help(l10n.t("针对含独立 CLI / 虚拟机 / 伴生组件的全家桶软件执行彻底只读审查与卸载（如 Claude Desktop + Claude Code）", "Deeply scan and remove multi-component ecosystems with standalone CLI & local VMs (e.g. Claude Desktop + Claude Code)"))
 
                     Button {
                         showTrashRestoreSheet = true
@@ -1709,9 +1746,11 @@ private struct TrashedRestoreSheet: View {
         .frame(width: 680, height: 480)
         .onAppear {
             state.pruneEmptiedTrashRecords()
+            state.refreshDetectedEcosystems()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state.pruneEmptiedTrashRecords()
+            state.refreshDetectedEcosystems()
         }
     }
 }
@@ -1929,8 +1968,8 @@ private struct TrashFailuresSheet: View {
 
 // MARK: - Associated App Artifacts & Deep Uninstall Review Sheet
 
-private struct AppUninstallReviewSheet: View {
-    let plan: AppUninstallPlan
+public struct AppUninstallReviewSheet: View {
+    public let plan: AppUninstallPlan
 
     @Environment(MOAppState.self) private var state
     @Environment(LocalizationManager.self) private var l10n
@@ -1938,7 +1977,7 @@ private struct AppUninstallReviewSheet: View {
 
     @State private var selectedPaths: Set<String>
 
-    init(plan: AppUninstallPlan) {
+    public init(plan: AppUninstallPlan) {
         self.plan = plan
         self._selectedPaths = State(initialValue: plan.defaultSelectedPaths)
     }
@@ -1968,16 +2007,23 @@ private struct AppUninstallReviewSheet: View {
 
     private func kindColor(_ kind: AppArtifactKind) -> Color {
         switch kind {
-        case .appBundle:      return MOTheme.emerald
+        case .appBundle, .companionApp: return MOTheme.emerald
+        case .cliBinary: return Color(red: 0.54, green: 0.40, blue: 0.96)
+        case .cliConfig: return MOTheme.amber
         case .container, .groupContainer: return MOTheme.sky
-        case .appSupport:     return Color(red: 0.36, green: 0.52, blue: 0.96)
-        case .cache, .temp, .logs: return MOTheme.coral
+        case .appSupport: return Color(red: 0.36, green: 0.52, blue: 0.96)
+        case .cache, .temp, .logs, .crashReport: return MOTheme.coral
         case .preferences, .launchItem: return Color.secondary
         case .userDocuments, .userMedia: return MOTheme.amber
         }
     }
 
-    var body: some View {
+    private func copyCommand(_ cmd: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(cmd, forType: .string)
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Minimalist Professional Header
             HStack(alignment: .center, spacing: 12) {
@@ -1991,14 +2037,20 @@ private struct AppUninstallReviewSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(l10n.t("关联清理确认", "Associated Files Review"))
-                        .font(.headline)
-                    Text(l10n.t(
-                        "已索引应用本体及关联容器、缓存与配置，均移入系统废纸篓并支持还原",
-                        "App bundles, containers, caches, and preferences indexed. All items move to Trash and remain restorable."
-                    ))
+                    Text(
+                        l10n.isChinese
+                            ? (plan.titleOverrideZH ?? "关联清理确认")
+                            : (plan.titleOverrideEN ?? "Associated Files Review")
+                    )
+                    .font(.headline)
+                    Text(
+                        l10n.isChinese
+                            ? (plan.subtitleOverrideZH ?? "已通过五层证据链索引应用本体、伴生组件、CLI、变体目录与缓存，均移入系统废纸篓并支持还原")
+                            : (plan.subtitleOverrideEN ?? "Indexed primary app, helpers, CLI binaries, verified variants & caches via 5-layer proof. All items move to Trash and remain restorable.")
+                    )
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -2104,7 +2156,7 @@ private struct AppUninstallReviewSheet: View {
                             .font(.system(size: 14, weight: .bold, design: .monospaced))
                             .foregroundStyle(MOTheme.emerald)
                     }
-                    Text(l10n.t("用户文档与媒体目录默认保留，按需手动勾选", "User documents & media are kept by default unless checked"))
+                    Text(l10n.t("所有移除项均安全移入系统废纸篓，随时可一键还原；第三方扩展与项目文档已隔离保护", "All items move safely to macOS Trash with one-click restore; third-party extensions & project files stay protected"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -2131,7 +2183,7 @@ private struct AppUninstallReviewSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 680, height: 520)
+        .frame(width: 740, height: 600)
     }
 
     @ViewBuilder
@@ -2139,14 +2191,27 @@ private struct AppUninstallReviewSheet: View {
         let groupSelectedBytes = group.allArtifacts
             .filter { selectedPaths.contains($0.id) }
             .reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let primaryBytes = group.primaryAndCompanionArtifacts.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let dataBytes = group.dataArtifacts.reduce(Int64(0)) { $0 + $1.sizeBytes }
 
         VStack(alignment: .leading, spacing: 10) {
-            // App Identity Row
+            // App / Suite Identity Row
             HStack(spacing: 10) {
-                Image(nsImage: FileIconCache.shared.icon(for: group.id, isDirectory: true))
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 28, height: 28)
+                if let appNode = group.appNode {
+                    Image(nsImage: FileIconCache.shared.icon(for: appNode.id, isDirectory: true))
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 28, height: 28)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(MOTheme.sky.opacity(0.16))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "terminal.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(MOTheme.sky)
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
@@ -2160,8 +2225,8 @@ private struct AppUninstallReviewSheet: View {
                         }
                     }
                     Text(l10n.t(
-                        "本体 \(formatBytes(group.appBundleArtifact.sizeBytes)) · 关联数据 \(formatBytes(group.totalBundleAndDataBytes - group.appBundleArtifact.sizeBytes))",
-                        "App \(formatBytes(group.appBundleArtifact.sizeBytes)) · Data \(formatBytes(group.totalBundleAndDataBytes - group.appBundleArtifact.sizeBytes))"
+                        "应用与伴生 \(formatBytes(primaryBytes)) · CLI 与数据 \(formatBytes(dataBytes))" + (group.totalPersonalConfigBytes > 0 ? " · 个人配置 \(formatBytes(group.totalPersonalConfigBytes))" : ""),
+                        "Apps \(formatBytes(primaryBytes)) · CLI & Data \(formatBytes(dataBytes))" + (group.totalPersonalConfigBytes > 0 ? " · Config \(formatBytes(group.totalPersonalConfigBytes))" : "")
                     ))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -2174,15 +2239,89 @@ private struct AppUninstallReviewSheet: View {
                     .foregroundStyle(MOTheme.emerald)
             }
 
-            // 1. App Bundle
-            artifactRow(group.appBundleArtifact)
+            // Advisory Notices (Spygate / Local VM / Package Managers / Shell Profile)
+            if !group.advisoryNotices.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(group.advisoryNotices) { notice in
+                        let tint: Color = notice.severity == .warning ? MOTheme.coral : (notice.severity == .positive ? MOTheme.emerald : MOTheme.sky)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Image(systemName: notice.severity == .warning ? "exclamationmark.shield.fill" : "info.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(tint)
+                                Text(l10n.isChinese ? notice.titleZH : notice.titleEN)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if let cmd = notice.suggestedCommand {
+                                    Button {
+                                        copyCommand(cmd)
+                                    } label: {
+                                        Label(l10n.t("复制命令", "Copy Cmd"), systemImage: "doc.on.doc")
+                                            .font(.caption2)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                            }
+                            Text(l10n.isChinese ? notice.detailZH : notice.detailEN)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let cmd = notice.suggestedCommand {
+                                Text(cmd)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(tint)
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                        }
+                        .padding(9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(tint.opacity(0.22), lineWidth: 0.7)
+                        )
+                    }
+                }
+            }
 
-            // 2. Associated Containers, Caches & Preferences
+            if group.allArtifacts.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(MOTheme.emerald)
+                    Text(l10n.t("本机已非常干净，未检测到需要清理的官方应用、CLI 或缓存残余。", "Your Mac is clean — no official app, CLI, or cache residues were detected."))
+                        .font(.caption)
+                        .foregroundStyle(MOTheme.emerald)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(MOTheme.emerald.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+
+            // Tier 1: Primary App Bundle + Same-Team Companion Helper Apps
+            if !group.primaryAndCompanionArtifacts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if group.companionAppArtifacts.count > 0 {
+                        Text(l10n.t("官方应用与伴生组件（\(group.primaryAndCompanionArtifacts.count)）", "Official App & Companion Helpers (\(group.primaryAndCompanionArtifacts.count))"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(group.primaryAndCompanionArtifacts) { art in
+                        artifactRow(art)
+                    }
+                }
+            }
+
+            // Tier 2: Official CLI, Verified Variants, Containers, Caches, Logs & LaunchAgents
             if !group.dataArtifacts.isEmpty {
                 let allDataSelected = group.dataArtifacts.allSatisfy { selectedPaths.contains($0.id) }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(l10n.t("关联数据与缓存（\(group.dataArtifacts.count)）", "Associated Data & Caches (\(group.dataArtifacts.count))"))
+                        Text(l10n.t("官方 CLI、关联数据与缓存（\(group.dataArtifacts.count)）", "Official CLI, Associated Data & Caches (\(group.dataArtifacts.count))"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -2204,18 +2343,53 @@ private struct AppUninstallReviewSheet: View {
                         artifactRow(art)
                     }
                 }
-            } else {
-                Text(l10n.t("未检测到关联容器或缓存", "No associated containers or caches detected"))
+            } else if !group.allArtifacts.isEmpty {
+                Text(l10n.t("未检测到其他关联容器或缓存", "No other associated containers or caches detected"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 4)
             }
 
-            // 3. Opt-in User Documents & Media (Default Unchecked)
+            // Tier 3: Personal Config, Plugins & Session History (Toggleable One-Click)
+            if !group.personalConfigArtifacts.isEmpty {
+                let allConfigSelected = group.personalConfigArtifacts.allSatisfy { selectedPaths.contains($0.id) }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(l10n.t("官方个人配置与会话历史（\(group.personalConfigArtifacts.count)）", "Personal Config & Session History (\(group.personalConfigArtifacts.count))"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(allConfigSelected ? l10n.t("已勾选·彻底清除", "Selected · Full Purge") : l10n.t("含历史与设置", "Settings & History"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background((allConfigSelected ? MOTheme.coral : MOTheme.amber).opacity(0.14), in: Capsule())
+                            .foregroundStyle(allConfigSelected ? MOTheme.coral : MOTheme.amber)
+                        Spacer()
+                        Button {
+                            if allConfigSelected {
+                                for art in group.personalConfigArtifacts { selectedPaths.remove(art.id) }
+                            } else {
+                                for art in group.personalConfigArtifacts { selectedPaths.insert(art.id) }
+                            }
+                        } label: {
+                            Text(allConfigSelected ? l10n.t("保留配置", "Keep Config") : l10n.t("含配置全选", "Select All Config"))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(MOTheme.sky)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    ForEach(group.personalConfigArtifacts) { art in
+                        artifactRow(art)
+                    }
+                }
+            }
+
+            // Tier 4: Opt-in User Documents, Media & External Tool Backups (Strictly Default Unchecked)
             if !group.userContentArtifacts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text(l10n.t("用户文档与媒体（\(group.userContentArtifacts.count)）", "User Documents & Media (\(group.userContentArtifacts.count))"))
+                        Text(l10n.t("用户文档与外部备份（\(group.userContentArtifacts.count)）", "User Documents & External Backups (\(group.userContentArtifacts.count))"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Text(l10n.t("默认保留", "Kept by Default"))
@@ -2228,6 +2402,32 @@ private struct AppUninstallReviewSheet: View {
 
                     ForEach(group.userContentArtifacts) { art in
                         artifactRow(art)
+                    }
+                }
+            }
+
+            // Protected Third-Party Extensions & Components (Anti-False-Positive Transparency)
+            if !group.protectedThirdPartyNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(group.protectedThirdPartyNotes) { note in
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.caption)
+                                .foregroundStyle(MOTheme.emerald)
+                                .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(l10n.isChinese ? note.titleZH : note.titleEN)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(l10n.isChinese ? note.reasonZH : note.reasonEN)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(MOTheme.emerald.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
             }
@@ -2260,6 +2460,7 @@ private struct AppUninstallReviewSheet: View {
     private func artifactRow(_ art: AppAssociatedArtifact) -> some View {
         let isOn = selectedPaths.contains(art.id)
         let color = kindColor(art.kind)
+        let evTag = l10n.isChinese ? art.evidenceTagZH : art.evidenceTagEN
 
         return HStack(spacing: 9) {
             Button {
@@ -2281,10 +2482,21 @@ private struct AppUninstallReviewSheet: View {
                 .frame(minWidth: 42)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(art.name)
-                    .font(.system(size: 12, weight: isOn ? .medium : .regular))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(art.name)
+                        .font(.system(size: 12, weight: isOn ? .medium : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let evTag, !evTag.isEmpty {
+                        Text(evTag)
+                            .font(.system(size: 9, weight: .medium))
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
                 Text(abbreviatedHomePath(art.id))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)

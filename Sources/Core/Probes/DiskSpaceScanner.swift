@@ -236,7 +236,7 @@ public struct TrashedFileRecord: Identifiable, Codable, Sendable, Equatable {
     }
 
     public var stillInTrash: Bool {
-        FileManager.default.fileExists(atPath: trashedPath)
+        FileTrashManager.pathExistsIncludingSymlink(trashedPath)
     }
 
     public var originalParentPath: String {
@@ -717,6 +717,55 @@ public struct RunningAppInfo: Sendable {
 public enum FileTrashManager {
     private static let sfRestrictedFlag: UInt32 = 0x00080000 // SF_RESTRICTED (SIP)
 
+    public static func pathExistsIncludingSymlink(_ path: String) -> Bool {
+        var st = stat()
+        return Darwin.lstat(path, &st) == 0
+    }
+
+    /// Gracefully unloads a user LaunchAgent plist via `launchctl bootout` before moving it to Trash.
+    public static func bootoutUserLaunchAgentIfLoaded(plistPath: String) {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let userAgentsPrefix = "\(home)/Library/LaunchAgents/"
+        guard plistPath.hasPrefix(userAgentsPrefix), plistPath.lowercased().hasSuffix(".plist") else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        proc.arguments = ["bootout", "gui/\(getuid())", plistPath]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
+    /// Detects active non-GUI CLI / VM helper processes by exact executable basename (strict match, zero false positives).
+    public static func findRunningCLIProcesses(matchingNames: [String]) -> [RunningAppInfo] {
+        let wanted = Set(matchingNames.map { $0.lowercased() }.filter { !$0.isEmpty })
+        guard !wanted.isEmpty else { return [] }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/ps")
+        proc.arguments = ["-axwwxo", "pid=,comm="]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        guard (try? proc.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard let out = String(data: data, encoding: .utf8) else { return [] }
+
+        let selfPID = getpid()
+        var matches: [RunningAppInfo] = []
+        for rawLine in out.split(separator: "\n") {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard let spaceIdx = trimmed.firstIndex(where: { $0.isWhitespace }) else { continue }
+            guard let pid = pid_t(trimmed[..<spaceIdx]), pid != selfPID else { continue }
+            let comm = String(trimmed[spaceIdx...]).trimmingCharacters(in: .whitespaces)
+            let base = URL(fileURLWithPath: comm).lastPathComponent.lowercased()
+            if wanted.contains(base) {
+                matches.append(RunningAppInfo(pid: pid, name: URL(fileURLWithPath: comm).lastPathComponent))
+            }
+        }
+        return matches
+    }
+
     public static func isSIPRestricted(path: String) -> Bool {
         if path == "/System" || path.hasPrefix("/System/") { return true }
         var st = stat()
@@ -794,7 +843,7 @@ public enum FileTrashManager {
 
     private static func uniqueTrashDestination(for node: DiskNode, trashDir: URL, fm: FileManager) -> URL {
         let baseURL = trashDir.appendingPathComponent(node.name)
-        if !fm.fileExists(atPath: baseURL.path) {
+        if !pathExistsIncludingSymlink(baseURL.path) {
             return baseURL
         }
         let stem = baseURL.deletingPathExtension().lastPathComponent
@@ -804,7 +853,7 @@ public enum FileTrashManager {
         let stamp = formatter.string(from: Date())
         var candidate = trashDir.appendingPathComponent(ext.isEmpty ? "\(stem) \(stamp)" : "\(stem) \(stamp).\(ext)")
         var idx = 2
-        while fm.fileExists(atPath: candidate.path) {
+        while pathExistsIncludingSymlink(candidate.path) {
             let name = ext.isEmpty ? "\(stem) \(stamp) \(idx)" : "\(stem) \(stamp) \(idx).\(ext)"
             candidate = trashDir.appendingPathComponent(name)
             idx += 1
@@ -941,7 +990,7 @@ public enum FileTrashManager {
             let automationDenied = res.stderr.contains("-1743") || stderrLower.contains("not authorized to send apple events") || stderrLower.contains("无权发送")
 
             for (node, originalErr) in permissionBlocked {
-                if !fm.fileExists(atPath: node.url.path) {
+                if !pathExistsIncludingSymlink(node.url.path) {
                     let trashedPath = resolveTrashedPath(for: node, trashDir: trashDir, newlyAddedNames: &newlyAdded, fm: fm)
                     records.append(TrashedFileRecord(
                         originalPath: node.id,
@@ -1026,7 +1075,7 @@ public enum FileTrashManager {
                 ))
                 continue
             }
-            guard fm.fileExists(atPath: stdPath) else { continue }
+            guard pathExistsIncludingSymlink(stdPath) else { continue }
             let dst = uniqueTrashDestination(for: node, trashDir: trashDir, fm: fm)
             movePlan.append((node, dst))
         }
@@ -1045,7 +1094,7 @@ public enum FileTrashManager {
         let wasCancelled = res.stderr.contains("-128") || stderrLower.contains("user canceled") || stderrLower.contains("用户已取消")
 
         for pair in movePlan {
-            if !fm.fileExists(atPath: pair.node.url.path) && fm.fileExists(atPath: pair.destination.path) {
+            if !pathExistsIncludingSymlink(pair.node.url.path) && pathExistsIncludingSymlink(pair.destination.path) {
                 records.append(TrashedFileRecord(
                     originalPath: pair.node.id,
                     trashedPath: pair.destination.path,
@@ -1082,7 +1131,7 @@ public enum FileTrashManager {
     public static func restoreToOriginalPath(_ record: TrashedFileRecord) -> Result<String, Error> {
         let fm = FileManager.default
         let sourceURL = URL(fileURLWithPath: record.trashedPath)
-        guard fm.fileExists(atPath: sourceURL.path) else {
+        guard pathExistsIncludingSymlink(sourceURL.path) else {
             return .failure(NSError(
                 domain: "MO.FileTrashManager",
                 code: 404,
@@ -1098,11 +1147,11 @@ public enum FileTrashManager {
                 try fm.createDirectory(at: parentURL, withIntermediateDirectories: true)
             }
 
-            if fm.fileExists(atPath: destinationURL.path) {
+            if pathExistsIncludingSymlink(destinationURL.path) {
                 let stem = destinationURL.deletingPathExtension().lastPathComponent
                 let ext = destinationURL.pathExtension
                 var idx = 1
-                while fm.fileExists(atPath: destinationURL.path) {
+                while pathExistsIncludingSymlink(destinationURL.path) {
                     let candidate = ext.isEmpty
                         ? "\(stem) (Restored \(idx))"
                         : "\(stem) (Restored \(idx)).\(ext)"
@@ -1118,7 +1167,7 @@ public enum FileTrashManager {
                 let cmd = "/bin/mkdir -p -- \(shellSingleQuoted(parentURL.path)) && /bin/mv -n -- \(shellSingleQuoted(sourceURL.path)) \(shellSingleQuoted(destinationURL.path))"
                 let script = "do shell script \(appleScriptQuoted(cmd)) with administrator privileges"
                 let res = runOSAScript(script: script)
-                if res.exitCode == 0 && fm.fileExists(atPath: destinationURL.path) {
+                if res.exitCode == 0 && pathExistsIncludingSymlink(destinationURL.path) {
                     return .success(destinationURL.path)
                 }
             }

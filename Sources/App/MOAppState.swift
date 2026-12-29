@@ -112,6 +112,7 @@ public final class MOAppState {
     public var isMovingToTrash: Bool = false
     public var isPreparingUninstallPlan: Bool = false
     public var activeUninstallPlan: AppUninstallPlan? = nil
+    public var detectedEcosystems: [EcosystemQuickStatus] = []
     public var trashFailureBatch: TrashFailureBatch? = nil
     public var trashedFileRecords: [TrashedFileRecord] = [] {
         didSet { persistTrashedFiles() }
@@ -1514,14 +1515,36 @@ public final class MOAppState {
         activeUninstallPlan = plan
     }
 
-    /// Executes an approved `AppUninstallPlan` with atomic running-app protection:
-    /// if a selected `.app` is still running, both the app bundle and all of its associated artifacts
-    /// are held back together until the user confirms quitting the app (never leaving a running app orphaned).
+    public func refreshDetectedEcosystems() {
+        Task.detached(priority: .utility) {
+            let detected = AppEcosystemRegistry.detectInstalledEcosystems()
+            await MainActor.run {
+                self.detectedEcosystems = detected
+            }
+        }
+    }
+
+    /// Scans a declarative software ecosystem profile (e.g. Claude Desktop + Claude Code CLI),
+    /// working seamlessly even when no `.app` bundle is present in `/Applications`.
+    public func prepareEcosystemUninstallPlan(for profile: EcosystemProfileID) async {
+        guard !isPreparingUninstallPlan, !isMovingToTrash else { return }
+        isPreparingUninstallPlan = true
+        let plan = await Task.detached(priority: .userInitiated) {
+            AppEcosystemRegistry.buildStandalonePlan(for: profile)
+        }.value
+        isPreparingUninstallPlan = false
+        activeUninstallPlan = plan
+    }
+
+    /// Executes an approved `AppUninstallPlan` with atomic running-app & CLI/VM process protection:
+    /// if a selected `.app`, companion helper, or CLI/VM process is still running, the entire group
+    /// is held back together until the user confirms quitting it; user LaunchAgents are gracefully booted out first.
     public func executeUninstallPlan(plan: AppUninstallPlan, selectedPaths: Set<String>) async {
         guard !isMovingToTrash, !selectedPaths.isEmpty else { return }
 
         let runningApps = snapshotRunningAppBundles()
         var nodesToMove: [DiskNode] = []
+        var launchAgentsToBootout: [String] = []
         var blockedItems: [TrashFailureItem] = []
 
         // Keep any co-selected regular files/folders
@@ -1529,26 +1552,56 @@ public final class MOAppState {
             nodesToMove.append(node)
         }
 
-        // Process each app group atomically
+        // Process each app / ecosystem group atomically
         for group in plan.appGroups {
-            let appStdPath = group.appNode.url.standardizedFileURL.path
             let groupSelectedArtifacts = group.allArtifacts.filter { selectedPaths.contains($0.id) }
             guard !groupSelectedArtifacts.isEmpty else { continue }
 
-            if let running = runningApps[appStdPath] {
-                // Hold back the entire group atomically so we never delete caches/containers of a still-running app!
+            // Check running GUI apps (primary + companion helpers) and active CLI/VM processes
+            var activeBlocker: RunningAppInfo? = nil
+            if let appNode = group.appNode {
+                let appStdPath = appNode.url.standardizedFileURL.path
+                if let running = runningApps[appStdPath] {
+                    activeBlocker = running
+                }
+            }
+            if activeBlocker == nil {
+                for comp in group.companionAppArtifacts {
+                    if let running = runningApps[comp.id] {
+                        activeBlocker = running
+                        break
+                    }
+                }
+            }
+            if activeBlocker == nil && !group.cliProcessNames.isEmpty {
+                let cliNames = group.cliProcessNames
+                let runningCLIs = await Task.detached(priority: .userInitiated) {
+                    FileTrashManager.findRunningCLIProcesses(matchingNames: cliNames)
+                }.value
+                if let firstCLI = runningCLIs.first {
+                    activeBlocker = firstCLI
+                }
+            }
+
+            if let running = activeBlocker {
+                // Hold back the entire group atomically so we never delete caches/containers of a still-running app/CLI!
                 for art in groupSelectedArtifacts {
                     blockedItems.append(TrashFailureItem(
                         node: art.toDiskNode(),
                         category: .appRunning,
-                        message: art.kind == .appBundle
+                        message: (art.kind == .appBundle || art.kind == .companionApp)
                             ? "「\(running.name)」当前正在运行，退出后将一并移入废纸篓。"
-                            : "所属应用「\(running.name)」正在运行，已暂缓移除关联数据，退出应用后一并处理。",
+                            : "关联进程「\(running.name)」(PID \(running.pid)) 正在运行，已暂缓移除关联数据，退出后一并处理。",
                         runningAppPID: running.pid
                     ))
                 }
             } else {
-                nodesToMove.append(contentsOf: groupSelectedArtifacts.map { $0.toDiskNode() })
+                for art in groupSelectedArtifacts {
+                    if art.kind == .launchItem && art.id.lowercased().hasSuffix(".plist") {
+                        launchAgentsToBootout.append(art.id)
+                    }
+                    nodesToMove.append(art.toDiskNode())
+                }
             }
         }
 
@@ -1561,8 +1614,12 @@ public final class MOAppState {
 
         isMovingToTrash = true
         let selfBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
+        let plistsToUnload = launchAgentsToBootout
         let rawResult = await Task.detached(priority: .userInitiated) {
-            FileTrashManager.moveToSystemTrash(
+            for plistPath in plistsToUnload {
+                FileTrashManager.bootoutUserLaunchAgentIfLoaded(plistPath: plistPath)
+            }
+            return FileTrashManager.moveToSystemTrash(
                 nodes: nodesToMove,
                 runningApps: runningApps,
                 selfBundlePath: selfBundlePath,
@@ -1576,6 +1633,7 @@ public final class MOAppState {
             failures: blockedItems + rawResult.failures
         )
         applyTrashResult(merged)
+        refreshDetectedEcosystems()
     }
 
     private func executeTrashBatch(nodes: [DiskNode]) async {
@@ -1625,9 +1683,18 @@ public final class MOAppState {
             _ = app.terminate()
         }
 
-        // Wait up to 2.5 seconds for graceful shutdown
+        // Also gracefully terminate any non-GUI CLI / VM helper PIDs held back in `targetPIDs`
+        let guiPIDs = Set(matchedApps.map(\.processIdentifier))
+        let cliPIDs = targetPIDs.subtracting(guiPIDs)
+        for pid in cliPIDs where pid > 0 {
+            _ = Darwin.kill(pid, SIGTERM)
+        }
+
+        // Wait up to 2.5 seconds for graceful shutdown of both GUI apps and CLI processes
         for _ in 0..<25 {
-            if matchedApps.allSatisfy({ $0.isTerminated }) { break }
+            let guiDone = matchedApps.allSatisfy { $0.isTerminated }
+            let cliDone = cliPIDs.allSatisfy { Darwin.kill($0, 0) != 0 }
+            if guiDone && cliDone { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
 

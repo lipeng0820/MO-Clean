@@ -43,6 +43,39 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 
 ---
 
+## v1.4.0 — 2026-12-29
+
+> 推出 **五层证据链深度关联卸载引擎 v2** 与 **「专项深度卸载 · Claude 全家桶（Desktop + Claude Code）」**：用密码学同签名确权与声明式生态注册表取代传统浅层同名扫描，既彻底清退桌面端、后台伴生 App、本地虚拟机镜像（`claudevm.bundle`）与独立 CLI 多版本二进制，又严格隔离保护第三方无辜扩展（如 Cline、CherryStudio），零误杀、全可逆。
+
+### ✨ 新增功能 (Added)
+
+- **通用「五层证据链」深度关联卸载引擎 v2（惠及本机全部 macOS 软件）**
+  - **增强型 Bundle DNA 提取**：同步索引主程序 `Info.plist`、内嵌 `PlugIns/*.appex`、`Frameworks/*Helper*.app`、`Library/LoginItems/*.app`、URL Schemes、Apple 签名 `TeamIdentifier` 与 `application-groups`，并新增 `/private/var/db/receipts/*.bom` 系统 PKG 安装清册反查。
+  - **同签名后台伴生 App 发现**：自动扫描 `/Applications` 与 `~/Applications` 中与主程序**同 TeamID 且声明为后台/辅助程序（`LSBackgroundOnly` / `LSUIElement`）**的伴生应用（如 `Claude Code URL Handler.app`），同时严格不触碰同厂商其他独立主产品。
+  - **变体目录两阶段强证据验真（彻底攻克 `*-3p` / `*-Beta` 等行业漏扫盲区）**：对带后缀的 `Application Support` 变体目录（如 `Claude-3p`）执行两阶段确权——必须通过内嵌可执行体 **Apple TeamID 同签名密码学验证** 或 **专属配置指纹验证** 才纳入清理，并通过跨目录同源继承自动带出对应 `Logs` / `Caches` 变体目录，彻底避免模糊前缀误杀。
+  - **LaunchAgents / LaunchDaemons 内容级解析 + 完整系统碎片面补齐**：解析 `.plist` 内部 `Label`、`Program`、`ProgramArguments` 与 `AssociatedBundleIdentifiers`，移入废纸篓前先自动执行 `launchctl bootout` 优雅卸载；新增 `CrashReporter`、`DiagnosticReports`、`SyncedPreferences` 与 `sharedfilelist` 碎片扫描。
+- **可扩展「专项深度卸载」框架 & 首套「Claude 全家桶（Desktop + Claude Code）」彻底移除方案**
+  - 在「文件清理」顶部新增 **「专项深度卸载」** 入口，即使本机未安装桌面版 `Claude.app`、仅安装了独立 **Claude Code CLI**，也能一键扫描并彻底移除。
+  - 完整覆盖官方桌面端、`Claude Code URL Handler.app`、`~/Library/Application Support/Claude-3p`（含 `vm_bundles/claudevm.bundle` 本地虚拟机镜像）、`~/.local/bin/claude`（受控软链接）、`~/.local/share/claude`（多版本原生二进制）、`~/.local/state/claude`、`~/.cache/claude`、`~/Library/Caches/claude-cli-nodejs`、`~/.claude` 与 `~/.claude.json*`。
+  - 同步提供客观克制的 **安全与本地 VM 核验摘要**（只读检测 `umber-finch.bin` 痕迹与 `claudevm.bundle` 体积）、包管理器安装源检测（Homebrew Cask / npm / Bun 一键复制官方卸载命令）及 Shell 配置文件只读行号提示（不自动改写用户 `.zshrc`）。
+- **四级透明分层确认面板 & 第三方防误杀明示保护**
+  - 升级 `AppUninstallReviewSheet` 为四级分层视图（官方应用与伴生组件 → 官方 CLI/变体与缓存 → 官方个人配置与会话历史 → 用户文档与外部备份），每条记录均附带确权依据徽标（如「同签名确权」「CLI 多版本二进制」「Bundle ID 精确匹配」）。
+  - 个人配置与会话历史（`~/.claude*`）在普通卸载默认不勾选并提供一键「含配置全选」切换，在 Claude 专项清理模式默认勾选且全部移入系统废纸篓可随时一键还原。
+  - 主动识别并隔离保护第三方同名组件——如明确标注 `saoudrizwan.claude-dev` 实为第三方开源多模型扩展 **Cline**（非 Anthropic 官方）以及 **CherryStudio** 内置组件，杜绝按关键词盲删误杀。
+
+### 🔧 优化改进 (Improved)
+
+- **CLI / 虚拟机非 GUI 进程原子保护**：卸载执行前不再仅检测 GUI `.app` 运行态，同步精确匹配 `claude` / `claude-code` / `claudevm` 等底层进程，若正在运行则原子暂缓并支持一键优雅终止后整体移入废纸篓。
+- **软链接（Symlink）安全移入废纸篓与原路径一键还原**：将 `FileTrashManager` 与 `TrashedFileRecord.stillInTrash` 升级为 `lstat` 软链接感知，避免移入废纸篓后的悬空 CLI 软链接被误判为空置记录，确保软链接本体（不穿透目标目录）与关联目录均可 100% 完整还原。
+
+### 🛡️ 安全与隐私 (Security & Privacy)
+
+- **官方签名与公证校验**：正式发行包 `MO-Clean-1.4.0-arm64.dmg`（含内嵌 `libimobiledevice 1.4.0` 动态库）经 Apple `Developer ID Application (PQU5QBQ649)` 深度签名并通过 Apple Notary Service 公证装订（Notarization ID: `6983d43a-ceb1-4167-ab0e-8f9c0ac3921a`）。
+- **安装包校验（SHA-256）**：
+  - `MO-Clean-1.4.0-arm64.dmg`：`02823df55f999fe62d8538021d3914bce85e78c06cd2e00a41983657951a5b4f`
+
+---
+
 ## v1.3.1 — 2026-12-15
 
 > 全面升级 AI 输出排版与 SSD 写盘取证阅读体验：内置面向中英文优化的原生 Markdown 渲染引擎，彻底消除「问问 AI 能不能删」及全部 AI 回复中的原始标记符号；移除界面冗余的「已持久化保存」提示；重构「SSD 异常写盘深度取证」卡片为条理清晰的可视化分级视图。
