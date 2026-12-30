@@ -15,6 +15,7 @@ win:
   icon: build/icon.ico
   requestedExecutionLevel: asInvoker
   signAndEditExecutable: false
+  artifactName: MO-Clean-${version}-win-x64-portable.${ext}
   target:
     - target: nsis
       arch:
@@ -32,5 +33,3 @@ nsis:
   shortcutName: MO-Clean
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
-zip:
-  artifactName: MO-Clean-${version}-win-x64-portable.${ext}
