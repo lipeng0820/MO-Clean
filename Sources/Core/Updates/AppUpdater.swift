@@ -65,7 +65,7 @@ public final class AppUpdater {
     public var isMockOverrideActive: Bool = false
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.5.0"
     }
 
     public var hasAvailableUpdate: Bool {

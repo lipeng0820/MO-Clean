@@ -43,6 +43,41 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 
 ---
 
+## v1.5.0 — 2026-12-31
+
+> **MO-Clean（摩可灵）正式迈入 macOS & Windows 11 双平台时代**：全新推出与 macOS 版界面与功能全面对齐的 **MO-Clean for Windows 11 (x64)**，完整内置六阶段 PowerShell 5.1 安全模式整机健康审计与四条安全铁律；建立 `Shared/parity-manifest.json` 双端同步架构与 GitHub Actions 自动发版流水线；同时彻底修复 macOS 与 Windows 应用内「检查更新」弹窗未解析 Markdown 的显示问题。
+
+### ✨ 新增功能 (Added)
+
+- **全新发布 MO-Clean for Windows 11 (x64)**
+  - **1:1 Spatial Liquid Glass 视觉与全功能对齐**：提供深色曜石 / 浅色晨曦玻璃双主题、244px 丝滑折叠侧边栏、9 大核心功能模块、8 国语言实时热切换、可沿 Y 轴拖动防遮挡反馈球与两级克制启动自动更新。
+  - **六阶段 Windows 11 安全模式只读审计引擎（严格兼容 PowerShell 5.1）**：
+    - **阶段一（基线、空间真相与崩溃初筛）**：采集系统 Build、处理器队列、内存提交率（`Committed` vs `Commit Limit`）、NTFS 隐藏占位（`hiberfil`/`pagefile`/`WinSxS`/`SoftwareDistribution`）、VSS 卷影副本权限边界声明（绝不静默 UAC 提权）及崩溃转储与近 30 天关键事件（`41`/`1001`/`6008`/`4101`/`2004`/`1000`/`1002`）。
+    - **阶段二（日志风暴、实时采样与 SSD 写盘大户）**：`Get-WinEvent -ListLog *` 元数据汇总 + 48 小时有界 Top 20 事件源、4 秒 `Get-Counter` CPU/写盘/进程创建速率采样、`Win32_Process.WriteTransferCount` SSD 写盘排行卡片与 SRUM 导出指引。
+    - **阶段三（自启服务、计划任务与凌晨 `00:00~06:00` 时间线）**：全面盘点注册表 `Run/RunOnce`、第三方自动服务与 SCM 故障（`7000`/`7009`/`7031`/`7034`）、异常/空壳计划任务、`powercfg` S3/S0 睡眠与唤醒定时器，并还原近 7 天凌晨 6 小时逐时时间线排除异常远控。
+    - **阶段四（硬件、RAID 兼容 SMART、电池、驱动与网络冲突）**：如实处理 Intel RST/VMD `BusType = RAID` 下的 SMART 权限边界并给出 `smartctl`/CrystalDiskInfo 复核方案；采集电池健康度、热节流 Event 37、Defender/TPM/Secure Boot/VBS 基线、虚拟显示驱动（`OrayIddDriver`/`GameViewer`）与有线/Wi-Fi/TUN（`Meta Tunnel`）跃点冲突。
+    - **阶段五（卡死根因链与 5 大类限时僵尸垃圾）**：生成 Mermaid 因果图证据链，并以 2.5 秒单目录硬超时 + NTFS 符号链接防护安全盘点系统转储、GPU/剪辑缓存、旧更新包坟场（只读锁定 `C:\ProgramData\Package Cache`）、开发包官方清理命令（`npm`/`uv`/`scoop`/`pip`/`pnpm`/`go`）与跨盘核验残留。
+    - **阶段六（P0/P1/P2 治理工作台、自动备份与量化验收）**：普通权限项在写入 `backup_YYYYMMDD\` 前置备份后安全执行；需管理员项严禁静默 UAC，透明交付可复制的 PowerShell 5.1 脚本与完整回滚命令；支持治理前后量化对比表与 Markdown 报告导出。
+  - **Windows 版 Space Lens + 五层深度卸载与 Claude 全家桶移除**：支持 Sunburst / Treemap 空间透视、真暂停/恢复、Windows 回收站可逆删除；专门适配 Windows 路径清理 `AnthropicClaude`、`Claude-3p`、原生 CLI 多版本与 `.claude*`，主动隔离保护第三方 Cline（`saoudrizwan.claude-dev`）与 CherryStudio。
+  - **AI 辅助诊断与零弹窗 DPAPI 密钥库**：支持本机官方 Antigravity ACP（`agy acp --sandbox`）与多模型 API / 本地 Ollama 左右互斥切换，发送前通过 `PrivacyRedactor` 本地脱敏 Windows 路径、主机名、IP 与 SID。
+- **跨平台同步演进架构与 Windows CI 自动发版**
+  - 新增 `Shared/parity-manifest.json` 与 `Shared/SYNC_PROTOCOL.md`，统一管理 macOS & Windows 版本号、功能映射与同步清单。
+  - 新增 `.github/workflows/build-windows.yml`，在 `windows-latest` 自动执行 TypeScript 校验、Vitest 单元测试（含全量 PowerShell 5.1 语法与零静默 UAC 红线检查），并构建 `MO-Clean-<ver>-win-x64-setup.exe` 与免安装便携版 `.zip` 自动附挂至 GitHub Release。
+
+### 🐛 问题修复 (Fixed)
+
+- **修复 macOS 与 Windows 应用内更新日志未解析 Markdown 的问题**
+  - macOS `AppUpdateSheet` 将原本的纯文本 `Text(release.releaseNotes)` 升级为内置中英文安全 **`MOMarkdownView`** 渲染组件，并适当拓宽更新面板阅读区（`560pt` × 最高 `260pt` 滚动区），标题、加粗、引用块、列表与行内代码胶囊均清晰呈现。
+  - Windows 更新弹窗同步接入 `<MarkdownView />`，双端阅读体验保持一致。
+
+### 🛡️ 安全与隐私 (Security & Privacy)
+
+- **官方签名与校验**：
+  - macOS `MO-Clean-1.5.0-arm64.dmg`（21.5 MB）：经 Apple `Developer ID Application (PQU5QBQ649)` 深度签名与安全时间戳签章（Hardened Runtime），SHA-256：`6a5d96ab8a1c252729a92d8b92bc7e44461eef6c4bafe0ad1b18ab875ccf32cd`（如需离线公证装订，在已登录 Apple Keychain 的本地终端补跑 `xcrun notarytool submit` 与 `stapler staple` 即可）。
+  - Windows `MO-Clean-1.5.0-win-x64-setup.exe` / `MO-Clean-1.5.0-win-x64-portable.zip`：由 GitHub Actions `windows-latest` 透明开源构建并附带 `MO-Clean-win-x64-SHA256.txt`（声明 `asInvoker`，绝不静默请求 UAC）。
+
+---
+
 ## v1.4.0 — 2026-12-29
 
 > 推出 **五层证据链深度关联卸载引擎 v2** 与 **「专项深度卸载 · Claude 全家桶（Desktop + Claude Code）」**：用密码学同签名确权与声明式生态注册表取代传统浅层同名扫描，既彻底清退桌面端、后台伴生 App、本地虚拟机镜像（`claudevm.bundle`）与独立 CLI 多版本二进制，又严格隔离保护第三方无辜扩展（如 Cline、CherryStudio），零误杀、全可逆。

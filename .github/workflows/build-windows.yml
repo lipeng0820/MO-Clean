@@ -1,0 +1,111 @@
+name: Build & Package MO-Clean for Windows 11 (x64)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Windows/**'
+      - 'Shared/**'
+      - '.github/workflows/build-windows.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag to attach Windows assets to (e.g. v1.5.0)'
+        required: false
+        default: ''
+
+concurrency:
+  group: windows-x64-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: Windows/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check renderer & Electron main
+        run: npm run typecheck
+
+      - name: Run unit & PowerShell 5.1 safety tests
+        run: npm test
+
+      - name: Build renderer & Electron main bundles
+        run: npm run build
+
+      - name: Package Windows x64 Installer (.exe) & Portable (.zip)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:win
+
+      - name: Compute SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path release -File | Where-Object { $_.Extension -in '.exe', '.zip' }
+          if ($files.Count -eq 0) {
+            throw 'No packaged Windows .exe or .zip artifacts found in Windows/release'
+          }
+          $lines = @()
+          foreach ($f in $files) {
+            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $line = "$hash  $($f.Name)"
+            $lines += $line
+            Write-Host $line
+          }
+          $lines | Out-File -FilePath 'release\MO-Clean-win-x64-SHA256.txt' -Encoding ascii
+
+      - name: Upload GitHub Actions artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mo-clean-windows-x64
+          path: |
+            Windows/release/*.exe
+            Windows/release/*.zip
+            Windows/release/MO-Clean-win-x64-SHA256.txt
+          if-no-files-found: error
+
+      - name: Attach Windows x64 assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = '${{ inputs.release_tag }}'
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            if ('${{ github.event_name }}' -eq 'release') {
+              $tag = '${{ github.event.release.tag_name }}'
+            } else {
+              $tag = '${{ github.ref_name }}'
+            }
+          }
+          Write-Host "Checking GitHub Release for tag: $tag"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $assets = Get-ChildItem -Path release -File | Where-Object { $_.Extension -in '.exe', '.zip' -or $_.Name -eq 'MO-Clean-win-x64-SHA256.txt' }
+            foreach ($a in $assets) {
+              Write-Host "Uploading $($a.Name) to release $tag..."
+              gh release upload $tag $a.FullName --clobber
+            }
+          } else {
+            Write-Host "Release $tag does not exist yet; skipping automatic release upload."
+          }

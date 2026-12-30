@@ -34,8 +34,12 @@ Icon?
 # Internal creative prompt drafts
 MO_Seedance2.5Pro_10s开场动画提示词.md
 
-# Local secrets & packaged DMG binaries (upload DMGs via GitHub Releases, not git tree)
+# Local secrets & packaged binaries (upload DMG/EXE/ZIP via GitHub Releases, not git tree)
 *.dmg
+*.exe
+*.msi
+*.nupkg
+*.blockmap
 *.p12
 *.cer
 *.mobileprovision
@@ -44,3 +48,12 @@ MO_Seedance2.5Pro_10s开场动画提示词.md
 .api_keys.vault
 .env
 .env.*
+
+# Windows Electron + Vite build artifacts
+Windows/node_modules/
+Windows/dist/
+Windows/dist-electron/
+Windows/release/
+Windows/coverage/
+Windows/.vite/
+Windows/*.log

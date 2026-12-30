@@ -1,0 +1,36 @@
+appId: com.mo.clean.windows
+productName: MO-Clean
+copyright: Copyright © 2026 MO Health Studio · EZmodel
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - build/icon.png
+  - package.json
+asar: true
+win:
+  icon: build/icon.ico
+  requestedExecutionLevel: asInvoker
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+nsis:
+  artifactName: MO-Clean-${version}-win-x64-setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MO-Clean
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+zip:
+  artifactName: MO-Clean-${version}-win-x64-portable.${ext}

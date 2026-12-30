@@ -2,19 +2,18 @@
 
 # MO-Clean（摩可灵）
 
-**原生 macOS 系统故障 AI 定位 · AI 深度诊断 · AI 安全修复 · 本地磁盘清理 · iPhone 深度体检工具**  
-**AI-Powered macOS Fault Localization, Deep System Diagnostics, Safe Remediation, Visual Disk Cleaner & Native iPhone Care**
+**macOS & Windows 11 双平台 AI 系统故障定位 · 深度健康审计 · 防误删安全修复 · 磁盘清理 · iPhone 深度体检工具**  
+**Cross-Platform (macOS 15+ & Windows 11 x64) AI System Forensics, Safe-Mode Audit, Visual Disk Cleaner & iPhone Care**
 
-[![macOS](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-0071E3?logo=apple&logoColor=white)](#系统要求)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%20%7C%20M2%20%7C%20M3%20%7C%20M4-10B981)](#系统要求)
-[![Swift](https://img.shields.io/badge/Swift-6.0%20%7C%20SwiftUI-F05138?logo=swift&logoColor=white)](#项目架构)
+[![macOS](https://img.shields.io/badge/macOS-15.0%2B%20(Apple%20Silicon)-0071E3?logo=apple&logoColor=white)](#系统要求)
+[![Windows](https://img.shields.io/badge/Windows-11%20x64%20(PS%205.1%20Safe--Mode)-0078D6?logo=windows11&logoColor=white)](#windows-11-六阶段安全模式审计)
 [![Notarized](https://img.shields.io/badge/Apple-Developer%20ID%20Notarized-15295B?logo=apple&logoColor=white)](#安装与热更新)
 [![Languages](https://img.shields.io/badge/i18n-8%20Languages-6366F1)](#8-国语言与优雅交互)
-[![Release](https://img.shields.io/badge/Release-v1.4.0-2E6BFF)](./ReleaseNote.md)
+[![Release](https://img.shields.io/badge/Release-v1.5.0-2E6BFF)](./ReleaseNote.md)
 
-[核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [iPhone 体检](#iphone-深度体检与双轨空间减负) · [产品对比](#为什么选择-mo-clean摩可灵) · [快速安装](#安装与热更新) · [隐私与安全](#安全与隐私架构) · [常见问题 FAQ](#常见问题-faq) · [版本日志](./ReleaseNote.md)
+[核心 AI 闭环](#系统故障-ai-定位诊断与修复闭环) · [Windows 11 专属引擎](#windows-11-六阶段安全模式审计) · [本地磁盘清理](#本地磁盘可视化清理space-lens) · [iPhone 体检](#iphone-深度体检与双轨空间减负) · [快速安装](#安装与热更新) · [双端同步规范](./Shared/SYNC_PROTOCOL.md) · [版本日志](./ReleaseNote.md)
 
-*Powered by [EZmodel](https://ezmodel.cloud)*
+*Powered by [EZmodel](https://ezmodel.cloud) · 官网：[moe.900820.xyz](https://moe.900820.xyz)*
 
 </div>
 
@@ -22,9 +21,23 @@
 
 ## 简介：什么是 MO-Clean（摩可灵）？
 
-**MO-Clean（摩可灵）** 是一款专为 **macOS 15+（Apple Silicon M1 / M2 / M3 / M4）** 打造的开源原生 Swift 6 / SwiftUI 系统运维、清理与 iPhone 深度体检应用，聚焦解决 Apple 生态用户最棘手的五大痛点：**Mac 系统故障 AI 定位、后台异常与卡顿 AI 深度诊断、防误删可逆 AI 修复、本地磁盘空间可视化清理、以及免越狱 iPhone 深度体检与双轨空间减负**。
+**MO-Clean（摩可灵）** 是一款支持 **macOS 15+（Apple Silicon 原生 Swift 6 / SwiftUI）** 与 **Windows 11（x64 · PowerShell 5.1 安全模式引擎 + Spatial Liquid Glass 桌面界面）** 的开源系统运维、深度健康审计、可视化清理与 iPhone 体检应用。
 
-与依赖夸张红字制造焦虑或“一键盲删”破坏环境的传统 macOS 清理软件不同，**MO-Clean（摩可灵）** 采用 **100% 只读边界取证探测 + 本地脱敏 AI 推理审校 + 五道防误删护栏 + 回收站/保险箱双重可逆回滚**，让每一次系统排障和磁盘瘦身都做到**查得清根因、看得懂风险、删得放心、随时可回退**。
+与依赖夸张红字制造焦虑或“一键盲删”破坏环境的传统清理工具不同，**MO-Clean（摩可灵）** 在 macOS 与 Windows 双端统一贯彻 **100% 只读边界取证探测 + 本地脱敏 AI 推理审校 + 五道防误删护栏 + 回收站/保险箱双重可逆回滚**，让每一次系统排障和磁盘瘦身都做到**查得清根因、看得懂风险、删得放心、随时可回退**。
+
+---
+
+## Windows 11 六阶段安全模式审计
+
+**MO-Clean for Windows 11 (x64)** 保持与 macOS 版完全一致的 **Spatial Liquid Glass 视觉语言、9 大功能模块与 8 国语言切换**，并针对 Windows 11 底层机制（NTFS、ETW / 事件日志、SCM 服务、计划任务、Intel RST RAID 与双网卡/TUN 路由）深度定制：
+
+- **四条安全铁律编入底层**：
+  1. **先出方案，后只读，审批再改**：体检全程严格只读，**绝不静默调用 `Start-Process -Verb RunAs` 弹窗提权**；所有管理员级修复均透明交付可复制的 PowerShell 5.1 脚本与完整回滚命令。
+  2. **Windows PowerShell 5.1 严格兼容与防卡死底线**：全量脚本通过单元测试校验（零 `&&`/`||`、零无上限递归、零 `chkdsk /f /r` 或只读期 `sfc/DISM`），单目录 2.5 秒硬超时 + 4 秒实时 `Get-Counter` 采样。
+  3. **五道跨盘本地预检 + `backup_YYYYMMDD\` 前置备份**：同时核对 `C:\Program Files`、`D:\`、Scoop、注册表卸载项与 Appx，保护 `User/config/rules/mcp/saves` 及 NTFS 符号链接，优先调用 `npm`/`uv`/`scoop`/`pip`/`pnpm`/`go` 官方清理指令，并在禁用任何服务或计划任务前自动导出快照。
+  4. **绝不盲目挪动个人大文件**：不触碰文档、桌面、下载、照片视频或项目源码；对 `C:\ProgramData\Package Cache` 仅作只读锁定提示，严禁盲删。
+- **六阶段全景覆盖**：系统基线与 NTFS/VSS 权限边界 → 事件日志刷屏源 / 4s 实时采样 / SSD 写盘大户（附 SRUM 导出指引）→ 自启项 / 崩溃服务 / 空壳计划任务 / 凌晨 `00:00~06:00` 唤醒时间线 → 双 NVMe（如实兼容 Intel RST RAID 模式）/ 电池 / 热节流 Event 37 / 安全基线 / 虚拟显示驱动（`OrayIddDriver`/`GameViewer`）与有线/Wi-Fi/TUN 路由跃点冲突 → 卡死根因链（Mermaid 因果图）与 5 大类限时僵尸垃圾 → 治理前后量化验收对比与 Markdown 报告导出。
+- **Windows 版五层深度卸载与 Claude 全家桶移除**：精准覆盖 `%LOCALAPPDATA%\AnthropicClaude`、`%APPDATA%\Claude-3p`、`%USERPROFILE%\.local\share\claude` 与 `.claude*`，同步隔离保护第三方 Cline（`saoudrizwan.claude-dev`）与 CherryStudio，100% 安全移入 Windows 系统回收站。
 
 ---
 
@@ -127,22 +140,35 @@
 
 ## 系统要求
 
-- **操作系统**：macOS 15.0 (Sequoia) 及以上
-- **芯片架构**：Apple Silicon（M1 / M2 / M3 / M4，`arm64`）
-- **可选扩展插件**（均可在 App 内「依赖与插件」一键安装与更新）：
-  - `Homebrew`：外部插件包管理器
-  - `smartmontools`：读取 NVMe SSD 底层 SMART 磨损度、温度与 TBW 写入量
-  - `ollama`：本地离线大模型推理引擎
+### macOS 版
+- **操作系统**：macOS 15.0 (Sequoia) 及以上 · **Apple Silicon（M1 / M2 / M3 / M4，`arm64`）**
+- **可选扩展插件**（应用内「依赖与插件」一键管理）：`Homebrew`、`smartmontools`、`ollama`
+
+### Windows 版
+- **操作系统**：Windows 11（64 位 x64，支持 22H2 / 24H2 / 25H2，兼容内置 Windows PowerShell 5.1 普通权限运行）
+- **可选扩展工具**（应用内「依赖与插件」按需安装）：`winget`、`scoop`、`smartmontools`（Intel RST RAID 模式 NVMe SMART 复核）、`ollama`、`libimobiledevice`
 
 ---
 
 ## 安装与热更新
 
-### 方式一：下载官方公证 DMG（推荐）
+### macOS：下载官方公证 DMG（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.4.0-arm64.dmg`**（已通过 Apple 官方公证，双击无安全拦截警告）。
-2. 打开精装 DMG 窗口，将左侧 **`MO.app`** 拖入右侧 **`Applications`** 文件夹即可完成安装（双击下方 **`ReleaseNote.html`** 可离线浏览排版精美的网页版更新日志）。
-3. 每次启动时 MO-Clean 会自动静默检测新版本：落后 1 个版本时左下角呈现液态微光高亮胶囊（零打扰），落后 2 个及以上版本时在左下角上方温和浮现可忽略的液态玻璃提示气泡；随时点击左下角 **`MO v1.4.0`** 或菜单栏 **`MO → 检查更新…`** 即可应用内一键验签热更新并自动干净退出重启。
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载最新版 **`MO-Clean-1.5.0-arm64.dmg`**（Apple 官方公证，双击无安全拦截）。
+2. 将左侧 **`MO.app`** 拖入右侧 **`Applications`** 即可完成安装。
+3. 每次启动自动静默检测更新；点击左下角 **`MO v1.5.0`** 即可查看完整 Markdown 更新说明并一键验签热更新重启。
+
+### Windows 11：下载安装版 EXE 或免安装便携版 ZIP
+
+1. 前往 [GitHub Releases](https://github.com/lipeng0820/MO-Clean/releases/latest) 下载 **`MO-Clean-1.5.0-win-x64-setup.exe`**（标准用户级 NSIS 安装包，不静默请求 UAC）或 **`MO-Clean-1.5.0-win-x64-portable.zip`**（解压即用）。
+2. 从源码运行与构建 Windows 版（Node.js 22+）：
+
+```bash
+cd Windows
+npm ci
+npm run typecheck && npm test && npm run build
+npm run dist:win
+```
 
 ### 方式二：从源码编译
 
@@ -167,41 +193,25 @@ NOTARY_PROFILE="MO-Notary" ./scripts/build_and_package_dmg.sh
 
 ---
 
-## 项目架构
+## 项目架构（双端 Monorepo 同步演进）
+
+> 详见 [`Shared/SYNC_PROTOCOL.md`](./Shared/SYNC_PROTOCOL.md) 与 [`Shared/parity-manifest.json`](./Shared/parity-manifest.json)
 
 ```text
 MO-Clean/
-├── MO.xcodeproj/                      # Xcode 工程配置
-├── Resources/
-│   ├── Assets.xcassets/               # 应用图标与 EZmodel 横版矢量品牌资源
-│   ├── DMG/dmg_background_source.png  # 精装 DMG Retina 背景原图
-│   ├── Media/MO_Intro_10s.mp4         # 全屏品牌开场视频
-│   ├── Info.plist                     # 元数据、8 国语言声明与版本号
-│   └── MO.entitlements                # 非沙盒系统只读取证权限声明
-├── Sources/
-│   ├── App/                           # 应用入口、GPU 侧边栏、热更新弹窗与全局状态机
-│   ├── Core/
-│   │   ├── AI/                        # 官方 Antigravity ACP 客户端、脱敏引擎、多模型客户端与 AES-256-GCM 密钥库
-│   │   ├── Dependencies/              # Homebrew / smartmontools / ollama 全生命周期管理
-│   │   ├── IPhone/                    # 原生 libimobiledevice C 桥接、只读探针、USB 重连容错、评分、清理与诊断日志
-│   │   ├── Models/                    # 体检快照与干预模型
-│   │   ├── Probes/                    # 硬件 SMART、日志取证、常驻服务、僵尸缓存、应用关联数据与空间扫描器
-│   │   ├── Remediation/               # 五道防误删护栏与清理编排引擎
-│   │   ├── SafeRunner/                # 可中断 PTY 执行器与子进程超时/取消防护
-│   │   ├── Scoring/                   # 反焦虑 5 星评分引擎
-│   │   ├── Testing/                   # 可选回环（127.0.0.1）本地测试模式与 Web 测试面板
-│   │   ├── Updates/                   # 每次启动静默检测、两级更新状态机与 GitHub Releases 验签热更新引擎
-│   │   └── i18n/                      # 8 国语言实时本地化引擎
-│   ├── DesignSystem/                  # Liquid Glass 玻璃质感组件库
-│   └── Features/                      # 9 大独立业务视图模块（含独立 iPhoneCare 页面）
-├── Vendor/
-│   └── libimobiledevice/              # 预打包可重定位 arm64 原生框架与头文件（随 App 内置分发）
-├── scripts/
-│   ├── build_and_package_dmg.sh       # 自动化嵌套动态库签名、Apple 公证与精装 DMG 打包脚本
-│   ├── vendor_libimobiledevice.sh     # libimobiledevice 依赖重定位（@rpath/@loader_path）同步脚本
-│   ├── render_dmg_background.py       # 多分辨率 Retina DMG 背景合成器
-│   └── render_release_notes_html.py   # Markdown -> Liquid Glass 网页版更新日志生成器
-├── ReleaseNote.md                     # 本地版本更新日志与 SemVer 版本号判定规范
+├── Shared/                            # 跨平台同步单一真相源（功能映射表 & 版本同步协议）
+├── .github/workflows/
+│   └── build-windows.yml              # GitHub Actions windows-latest 自动测试、打包 x64 EXE/ZIP 并挂接 Release
+├── Sources/                           # macOS 15+ 原生 Swift 6 / SwiftUI 源码
+├── Resources/                         # macOS 图标、Info.plist、权限与开场动画
+├── Vendor/libimobiledevice/           # macOS 内置可重定位 arm64 iPhone 驱动
+├── Windows/                           # Windows 11 x64（Electron + TypeScript + React + PS 5.1 安全引擎）
+│   ├── electron/                      # 6 阶段只读探针、5-Gate 护栏、DPAPI 密钥库、Claude 卸载、ACP/AI 与更新器
+│   ├── shared/                        # 跨进程类型与纯算法共享层
+│   ├── src/                           # Spatial Liquid Glass UI（9 大模块、8 国语言、Markdown 渲染、Space Lens）
+│   └── tests/                         # Vitest 单元测试（含 PowerShell 5.1 语法红线 & 零静默 UAC 自动校验）
+├── scripts/                           # macOS 签名、公证、Retina DMG 打包脚本
+├── ReleaseNote.md                     # 双端统一更新日志与 SemVer 规范
 └── README.md
 ```
 
@@ -276,6 +286,12 @@ MO-Clean 的实现严格落在 Google 官方许可与文档规范内：
 ## 版本发布记录（Release Notes）
 
 > 完整更新记录及后续版本 Semantic Versioning 判定规范见本地文档：[`ReleaseNote.md`](./ReleaseNote.md)
+
+### `v1.5.0`（2026-12-31）
+
+- **正式发布 MO-Clean for Windows 11 (x64)**：以与 macOS 版完全一致的 Spatial Liquid Glass 视觉与 9 大板块架构，完整落地 **Windows 11 六阶段安全模式整机健康审计引擎**、四条安全铁律（严禁静默 UAC、严格兼容 PowerShell 5.1、2.5 秒单目录硬超时与 `backup_YYYYMMDD\` 自动备份）、5-Gate 跨盘预检、透明可复制管理员脚本与完整回滚命令、Space Lens 可视化清理及 Windows 版 **Claude 全家桶五层深度卸载**。
+- **建立双端 Monorepo 同步协议与自动化构建流水线**：新增 `Shared/parity-manifest.json`、`Shared/SYNC_PROTOCOL.md` 及 `.github/workflows/build-windows.yml`（`windows-latest` 自动执行 PowerShell 5.1 红线测试并打包 `MO-Clean-<ver>-win-x64-setup.exe` / 便携版 `.zip` 附挂至同一 GitHub Release）。
+- **修复 macOS 与 Windows 应用内更新日志未解析 Markdown 的问题**：macOS `AppUpdateSheet` 全面接入原生中英文安全 `MOMarkdownView`（并同步扩宽阅读区），Windows 端同步内置 `<MarkdownView />`，彻底告别原始 Markdown 符号外露。
 
 ### `v1.4.0`（2026-12-29）
 

@@ -54,7 +54,7 @@ public struct MORootView: View {
     private let sidebarWidth: CGFloat = 244
 
     private var appVersionString: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.5.0"
     }
 
     public var body: some View {
@@ -748,7 +748,7 @@ private struct AppUpdateSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 520)
+        .frame(width: 560)
         .interactiveDismissDisabled(isBusy)
     }
 
@@ -774,14 +774,15 @@ private struct AppUpdateSheet: View {
 
             if !release.releaseNotes.isEmpty {
                 ScrollView {
-                    Text(release.releaseNotes)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .padding(10)
+                    MOMarkdownView(
+                        release.releaseNotes,
+                        fontSize: 12,
+                        accentColor: MOTheme.emerald,
+                        blockSpacing: 6
+                    )
+                    .padding(12)
                 }
-                .frame(maxHeight: 180)
+                .frame(maxHeight: 260)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)

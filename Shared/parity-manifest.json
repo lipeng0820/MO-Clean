@@ -1,0 +1,144 @@
+{
+  "$schema": "./parity-manifest.schema.json",
+  "product": "MO-Clean（摩可灵）",
+  "unifiedVersion": "1.5.0",
+  "macBuildNumber": 10,
+  "githubRepo": "lipeng0820/MO-Clean",
+  "syncTag": "@vibe-sync:parity",
+  "releaseAssets": {
+    "macOS": {
+      "pattern": "MO-Clean-${version}-arm64.dmg",
+      "platform": "macOS 15.0+ (Apple Silicon arm64)",
+      "updaterStrategy": "SHA-256 + Apple Developer ID (PQU5QBQ649) codesign verify + atomic hot-replace"
+    },
+    "windows": {
+      "installerPattern": "MO-Clean-${version}-win-x64-setup.exe",
+      "portablePattern": "MO-Clean-${version}-win-x64-portable.zip",
+      "platform": "Windows 11 x64 (22H2 / 24H2 / 25H2 · PowerShell 5.1 Safe-Mode)",
+      "updaterStrategy": "SHA-256 verify + silent/guided NSIS installer handoff or GitHub Releases fallback"
+    }
+  },
+  "designTokens": {
+    "brandName": "MO",
+    "poweredBy": "EZmodel",
+    "sidebarWidthPx": 244,
+    "minWindow": { "width": 1080, "height": 700 },
+    "defaultWindow": { "width": 1180, "height": 740 },
+    "palette": {
+      "darkCanvas": "#0E131D",
+      "lightCanvas": "#F4F7FC",
+      "emerald": "#1FBA8A",
+      "sky": "#29A3F0",
+      "gold": "#F5AD1F",
+      "amber": "#EB9E24",
+      "coral": "#E6525C"
+    },
+    "languages": ["auto", "zh-Hans", "en", "ja", "fr", "ru", "es", "de", "ko"]
+  },
+  "navigationSections": [
+    {
+      "id": "onboarding",
+      "titleZh": "首次引导与授权",
+      "titleEn": "Onboarding & Auth",
+      "macOS": "Sources/Features/Onboarding/OnboardingView.swift",
+      "windows": "Windows/src/components/views/OnboardingView.tsx",
+      "windowsAdaptation": "Non-admin permission boundary checklist (Standard vs Admin PowerShell preview), 4 Iron Laws confirmation, AI setup & feedback orb"
+    },
+    {
+      "id": "dependencies",
+      "titleZh": "依赖与插件",
+      "titleEn": "Dependencies",
+      "macOS": "Sources/Features/Dependencies/DependenciesView.swift",
+      "windows": "Windows/src/components/views/DependenciesView.tsx",
+      "windowsAdaptation": "winget / scoop / smartmontools (NVMe SMART fallback for Intel RST RAID) / ollama / Apple Mobile Device & libimobiledevice status"
+    },
+    {
+      "id": "overview",
+      "titleZh": "体检总览",
+      "titleEn": "Overview",
+      "macOS": "Sources/Features/Overview/OverviewView.swift",
+      "windows": "Windows/src/components/views/OverviewView.tsx",
+      "windowsAdaptation": "Anti-anxiety 5-Star Calm Rating across 5 Windows dimensions (Hardware/SSD/Battery, Storage/NTFS/VSS, Runtime/Crashes, Logs/DiskWrites/Overnight, Security/Drivers/Network)"
+    },
+    {
+      "id": "audit",
+      "titleZh": "分板块体检清单",
+      "titleEn": "Audit Checklist",
+      "macOS": "Sources/Features/AuditReport/AuditModulesView.swift",
+      "windows": "Windows/src/components/views/AuditModulesView.tsx",
+      "windowsAdaptation": "5 clinical tabs mirroring the 6-stage Windows 11 Safe-Mode Audit: Hardware/SMART/Battery/Network, Storage/NTFS/VSS/Crashes, Logs/Spawn/SSD-Writes, Startup/Services/Tasks/Overnight 00:00-06:00, Zombie Junk 5-Category Scanner"
+    },
+    {
+      "id": "fileCleaner",
+      "titleZh": "文件清理",
+      "titleEn": "File Cleaner",
+      "macOS": "Sources/Features/FileCleaner/FileCleanerView.swift",
+      "windows": "Windows/src/components/views/FileCleanerView.tsx",
+      "windowsAdaptation": "Space Lens (Sunburst + Treemap, Pause/Resume/Cancel, Windows Recycle Bin + Restore Ledger) + 5-Layer Deep Uninstaller + Dedicated Claude Suite Removal (Windows paths + umber-finch check + Cline/CherryStudio protection)"
+    },
+    {
+      "id": "iphoneCare",
+      "titleZh": "iPhone 体检",
+      "titleEn": "iPhone Care",
+      "macOS": "Sources/Features/IPhoneCare/IPhoneCareView.swift",
+      "windows": "Windows/src/components/views/IPhoneCareView.tsx",
+      "windowsAdaptation": "Detects Windows Apple Mobile Device Support & libimobiledevice CLI, inspects USB iPhone telemetry & Windows iTunes/Apple Devices backup folders (%APPDATA%\\Apple Computer\\MobileSync\\Backup), dual-track relief + redacted AI consult"
+    },
+    {
+      "id": "aiForensics",
+      "titleZh": "AI 辅助诊断",
+      "titleEn": "AI Forensics",
+      "macOS": "Sources/Features/AIForensics/AIForensicsView.swift",
+      "windows": "Windows/src/components/views/AIForensicsView.tsx",
+      "windowsAdaptation": "Mutually exclusive Local Antigravity ACP (agy acp --sandbox) vs API/Ollama (Gemini / OpenAI / uToken.me / OpenRouter / Custom / Ollama), DPAPI zero-prompt vault, Windows PrivacyRedactor preview, full Markdown deep report & Q&A"
+    },
+    {
+      "id": "workbench",
+      "titleZh": "安全干预工作台",
+      "titleEn": "Safe Workbench",
+      "macOS": "Sources/Features/Workbench/WorkbenchView.swift",
+      "windows": "Windows/src/components/views/WorkbenchView.tsx",
+      "windowsAdaptation": "P0/P1/P2 remediation with 5-Gate cross-drive Pre-Flight proofs, Markdown 'Ask AI if Safe' (zero '已持久化保存' label), auto backup_YYYYMMDD export, non-admin live console, and transparent copyable Admin PowerShell + Rollback scripts (never silent UAC)"
+    },
+    {
+      "id": "report",
+      "titleZh": "执行报告与回滚",
+      "titleEn": "Report & Rollback",
+      "macOS": "Sources/Features/ExecutionReport/ExecutionReportView.swift",
+      "windows": "Windows/src/components/views/ExecutionReportView.tsx",
+      "windowsAdaptation": "Before/After quantified comparison table (C:/D: free space, VSS/pagefile/hiberfil, commit ratio, CPU queue, spawn rate, services/tasks, battery/SSD), Mermaid causal graph Markdown report export, backup_YYYYMMDD restore & VSS/WinSxS/ReTrim advisory"
+    }
+  ],
+  "coreParityContracts": [
+    {
+      "id": "markdown-everywhere",
+      "description": "Both AI outputs (Ask AI if Safe, Deep Report, Chat, iPhone Consult) and GitHub Release Notes in AppUpdateSheet MUST render formatted CJK-safe Markdown — never raw markdown syntax.",
+      "macOS": ["Sources/DesignSystem/GlassDesignSystem.swift#MOMarkdownView", "Sources/App/MOApp.swift#AppUpdateSheet"],
+      "windows": ["Windows/src/components/common/MarkdownView.tsx", "Windows/src/components/modals/UpdateModal.tsx"]
+    },
+    {
+      "id": "no-saved-locally-badge",
+      "description": "AI feasibility card footers show only model name and timestamp; never display '已持久化保存' or 'Saved locally' to the user.",
+      "macOS": ["Sources/Features/Workbench/WorkbenchView.swift", "Sources/Features/IPhoneCare/IPhoneCareView.swift"],
+      "windows": ["Windows/src/components/views/WorkbenchView.tsx", "Windows/src/components/views/IPhoneCareView.tsx"]
+    },
+    {
+      "id": "two-tier-updater",
+      "description": "Silent startup check on every launch; Tier 1 liquid shimmer pill when 1 version behind; dismissible Tier 2 glass callout bubble when >=2 versions behind.",
+      "macOS": ["Sources/Core/Updates/AppUpdater.swift", "Sources/App/MOApp.swift"],
+      "windows": ["Windows/electron/updates/appUpdater.ts", "Windows/src/components/layout/Sidebar.tsx"]
+    },
+    {
+      "id": "five-layer-uninstaller-claude",
+      "description": "5-layer evidence-verified deep uninstaller + dedicated Claude Desktop & Claude Code Suite removal protecting third-party Cline (saoudrizwan.claude-dev) and CherryStudio.",
+      "macOS": ["Sources/Core/Probes/AppArtifactDiscovery.swift", "Sources/Features/FileCleaner/FileCleanerView.swift"],
+      "windows": ["Windows/electron/probes/appArtifactDiscovery.ts", "Windows/src/components/views/FileCleanerView.tsx"]
+    },
+    {
+      "id": "windows-four-iron-laws",
+      "description": "Strictly read-only audit; Windows PowerShell 5.1 syntax (no && or ||); never silent UAC (Start-Process -Verb RunAs prohibited); 2-3s per-folder timeouts & 5-Gate cross-drive guardrails + backup_YYYYMMDD before mutating.",
+      "macOS": ["Sources/Core/SafeRunner/", "Sources/Core/Remediation/"],
+      "windows": ["Windows/electron/safeRunner.ts", "Windows/electron/remediation/remediationEngine.ts", "Windows/tests/ps51Safety.test.ts"]
+    }
+  ]
+}
