@@ -1,6 +1,6 @@
-# Xcode & Swift build artifacts
-build/
-dist/
+# Xcode & Swift build artifacts (root-anchored so Windows/build/ resources remain tracked)
+/build/
+/dist/
 DerivedData/
 *.xcarchive
 *.ipa

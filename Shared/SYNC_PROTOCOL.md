@@ -31,7 +31,7 @@ MO/
    - **Windows 特性**：NTFS / VSS 卷影副本、Windows 事件日志通道 & `Get-Counter`、`Win32_Service` / 计划任务 / 注册表启动项、Intel RST RAID 兼容 SMART、`powercfg` 电池与夜间唤醒、5-Gate 跨盘预检、透明可复制管理员 PowerShell 脚本（严禁静默 UAC 弹窗）与 `backup_YYYYMMDD\` 自动备份。
 3. **统一发版产物与官网自动联动**：
    - 同一个 GitHub Release Tag（如 `v1.5.0`）同时附带：
-     - `MO-Clean-<ver>-arm64.dmg`（macOS Apple Developer ID 公证版）
-     - `MO-Clean-<ver>-win-x64-setup.exe`（Windows 11 x64 安装版，由 GitHub Actions `build-windows.yml` 自动构建上传）
+     - `MO-Clean-<ver>-arm64.dmg`（macOS Apple Developer ID 签名/公证版）
+     - `MO-Clean-<ver>-win-x64-setup.exe`（Windows 11 x64 标准安装版，支持在本机 macOS 通过 `npm run dist:exe` + `makensis` 交叉打包，亦支持 Windows/CI 构建）
      - `MO-Clean-<ver>-win-x64-portable.zip`（Windows 11 x64 免安装便携版）
-   - 官网 `MO-Clean-Web` 通过 Cloudflare Worker `/api/release` 自动解析同一 Release 下的 macOS 与 Windows 产物及各自 SHA-256，无需手动改链接。
+   - 官网 `MO-Clean-Web` 通过 Cloudflare Worker `/api/release` 自动解析同一 Release 下的 macOS `.dmg` 与 Windows `.exe`/`.zip` 及各自 SHA-256，无需手动改链接。

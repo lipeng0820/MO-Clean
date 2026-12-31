@@ -167,7 +167,7 @@
 cd Windows
 npm ci
 npm run typecheck && npm test && npm run build
-npm run dist:win
+npm run dist:exe   # 跨平台生成 Windows 11 安装版 MO-Clean-<ver>-win-x64-setup.exe（macOS 需先 brew install makensis）
 ```
 
 ### 方式二：从源码编译

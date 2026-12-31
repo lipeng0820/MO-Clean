@@ -72,9 +72,10 @@ MO-Clean（摩可灵）版本更新日志与版本号判定规范（ReleaseNote 
 
 ### 🛡️ 安全与隐私 (Security & Privacy)
 
-- **官方签名与校验（SHA-256）**：
-  - macOS `MO-Clean-1.5.0-arm64.dmg`（21.5 MB）：经 Apple `Developer ID Application (PQU5QBQ649)` 深度签名与安全时间戳签章（Hardened Runtime），SHA-256：`6a5d96ab8a1c252729a92d8b92bc7e44461eef6c4bafe0ad1b18ab875ccf32cd`（如需离线公证装订，在已登录 Apple Keychain 的本地终端补跑 `xcrun notarytool submit` 与 `stapler staple` 即可）。
-  - Windows `MO-Clean-1.5.0-win-x64-portable.zip`（120.7 MB，解压即用 · `asInvoker` 零静默 UAC）：SHA-256：`b7739b495fffe4ed26461a16ba9b5b2d4e88169cee27e919c20514855c2b3226`（亦附带 `.github/workflows/build-windows.yml` 支持在 Windows 环境构建 NSIS 安装版 `.exe`）。
+- **官方双平台安装包与校验（SHA-256）**：
+  - **macOS 版（仅用于 Mac）**：`MO-Clean-1.5.0-arm64.dmg`（21.5 MB，Apple Silicon，Apple `Developer ID Application: PENG LI (PQU5QBQ649)` 签名），SHA-256：`6a5d96ab8a1c252729a92d8b92bc7e44461eef6c4bafe0ad1b18ab875ccf32cd`
+  - **Windows 11 安装版（推荐）**：`MO-Clean-1.5.0-win-x64-setup.exe`（87.0 MB，标准用户级 NSIS 安装向导 · 零静默 UAC · 含桌面/开始菜单快捷方式与自带卸载程序），SHA-256：`d5e7a85ca508abcce85c223cb64a2ce6ce4626075b6788d05a5d4463b9aaf99a`
+  - **Windows 11 便携版（免安装）**：`MO-Clean-1.5.0-win-x64-portable.zip`（120.8 MB，解压即运行 `MO-Clean.exe`），SHA-256：`b7739b495fffe4ed26461a16ba9b5b2d4e88169cee27e919c20514855c2b3226`
 
 ---
 
