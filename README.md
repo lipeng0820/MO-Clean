@@ -37,19 +37,19 @@
 
 ## 实机界面预览
 
-双端采用统一的 **Spatial Liquid Glass（空间液态玻璃）** 视觉语言、9 大同步业务板块与深色曜石 / 浅色晨曦双外观：
+以下均为 **MO-Clean 真实运行实机截图**（macOS 原生实测；Windows 11 版沿用完全一致的 9 大板块与 Spatial Liquid Glass 视觉架构，待 Windows 实机跑测后再补充 Windows 实机截图）：
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/images/mac-overview.jpg" alt="MO-Clean macOS 体检总览" width="100%" />
+      <img src="./docs/images/mac-overview.jpg" alt="MO-Clean 体检总览" width="100%" />
       <br />
-      <sub><strong>macOS 15+ 原生版</strong> · 五星平静体验指数与 APFS 空间分布</sub>
+      <sub><strong>体检总览</strong> · 反焦虑五星平静体验指数与存储空间分布</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/images/win-overview.jpg" alt="MO-Clean Windows 11 体检总览" width="100%" />
+      <img src="./docs/images/mac-audit.jpg" alt="分板块体检清单" width="100%" />
       <br />
-      <sub><strong>Windows 11 x64 版</strong> · 六阶段安全模式审计与双 NVMe 空间基线</sub>
+      <sub><strong>分板块体检清单</strong> · 硬件 SMART、SSD 异常写盘、常驻服务与僵尸缓存</sub>
     </td>
   </tr>
   <tr>
@@ -59,9 +59,9 @@
       <sub><strong>Space Lens 文件清理</strong> · Sunburst / Treemap 双视图与五层深度卸载</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/images/win-logs.jpg" alt="SSD 写盘大户与日志风暴取证" width="100%" />
+      <img src="./docs/images/mac-workbench.jpg" alt="安全干预工作台" width="100%" />
       <br />
-      <sub><strong>SSD 写盘与日志取证</strong> · 实时写盘速率、进程 Spawn 采样与刷屏源排行</sub>
+      <sub><strong>安全干预工作台</strong> · 逐项「问问 AI 能不能删」+ 五道护栏与可回滚修复</sub>
     </td>
   </tr>
   <tr>
@@ -71,18 +71,12 @@
       <sub><strong>双模式 AI 辅助诊断</strong> · 本机 Antigravity 官方 ACP 免 Key / API / 离线 Ollama</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/images/win-workbench.jpg" alt="安全干预工作台与透明回滚脚本" width="100%" />
+      <img src="./docs/images/mac-iphone.jpg" alt="iPhone 深度体检与双轨减负" width="100%" />
       <br />
-      <sub><strong>安全干预工作台</strong> · 逐项「问问 AI」+ 透明 PowerShell 5.1 脚本与完整回滚</sub>
+      <sub><strong>iPhone 深度体检</strong> · 免越狱读取电芯与存储盲区，电脑代劳 + 手机端双轨减负</sub>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="./docs/images/mac-iphone.jpg" alt="iPhone 深度体检与双轨减负" width="76%" />
-  <br />
-  <sub><strong>iPhone 深度体检</strong> · 免越狱读取电芯健康与存储盲区，电脑代劳 + 手机端双轨减负</sub>
-</p>
 
 ---
 
